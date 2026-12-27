@@ -1,0 +1,9 @@
+# DRAFT security.txt (RFC 9116) for the MAST website.
+# Publish it at https://<site>/.well-known/security.txt once the contact is
+# chosen. Do not publish it with the placeholder below. Expires must be less
+# than a year ahead: renew it before that date.
+Contact: REPLACE-WITH-CONTACT-URI (mailto: or https: form, chosen by McIndi)
+Expires: 2027-12-31T23:59:59Z
+Policy: https://github.com/McIndi/mast/blob/main/SECURITY.md
+Preferred-Languages: en
+Canonical: https://REPLACE-WITH-SITE/.well-known/security.txt
