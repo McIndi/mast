@@ -4,7 +4,7 @@ MAST ships other people's software. This file lists the packages that needed a l
 
 It covers the versions that `uv.lock` pins. A new version of a reviewed package needs a new review (see `tools/check_licenses.py`).
 
-The installers (the zip files) also carry the Python runtime and all packages. The full list of each zip, with versions and licences, is made by `tools/bundle_inventory.py` when a release is built. It is attached to the release as `MAST-VERSION_NAME_inventory.md` and as parts of the SBOM of each zip.
+The installers (the zip files) also carry the Python runtime and all packages. The full list of each zip, with versions and licences, is made by `tools/bundle_inventory.py` when a release is built. It is attached to the release next to each zip as `ZIPNAME_inventory.md`, and as the SBOM `ZIPNAME_sbom.cdx.json` of that zip.
 
 ## Packages that needed a review
 

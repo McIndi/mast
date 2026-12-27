@@ -107,9 +107,11 @@ packages of its plugins.
 ## Checking what you downloaded
 
 Each installer and each image of a release has an attestation of where
-it was built (the workflow and the commit of the release) and of its
-software bill of materials, signed by GitHub. Check one with the GitHub
-CLI before you install it:
+it was built (the workflow and the commit of the release), signed by
+GitHub. Each installer also has an attestation of its own software bill
+of materials (`ZIPNAME_sbom.cdx.json` in the release, with the list of
+its parts in `ZIPNAME_inventory.md`). Check one with the GitHub CLI
+before you install it:
 
     :::bash
     gh attestation verify MAST-VERSION_py3.15.2_linux.zip -R McIndi/mast
@@ -119,6 +121,37 @@ Releases v4.0.0-rc1 to v4.0.0-rc4 were signed under the old name. Check them
 with `-R McIndi/mast3`.
 
 `SHA256SUMS` in the release has the checksum of each file.
+
+## Replacing a library
+
+The installers keep psycopg, psycopg-binary and paramiko (the LGPL parts)
+as separate files that you can replace. `THIRD_PARTY_NOTICES.md` at the
+top of the installer lists them and the libraries that psycopg-binary
+carries. Run pip with the Python of the installation (on Windows,
+`mast-python.bat`):
+
+    :::bash
+    ./mast-python -m pip install --force-reinstall --no-deps paramiko==VERSION
+
+* **psycopg or paramiko**: install the version that you want, as above.
+  On a computer with no internet access, download the wheel elsewhere
+  (`pip download --no-deps`) and give the file to pip.
+* **psycopg-binary**: for production on PostgreSQL, use the libpq of your
+  system and not the one in the wheel, which gets no security updates
+  from your operating system. Remove the wheel and build the C
+  implementation of the same version of psycopg (it needs a compiler and
+  the libpq headers):
+
+        :::bash
+        ./mast-python -m pip uninstall psycopg-binary
+        ./mast-python -m pip install "psycopg[c]==VERSION"
+
+* **A library inside psycopg-binary on Linux**: the libraries are plain
+  files in `psycopg_binary.libs` of the `site-packages` folder. A build
+  of the same library, with the same file name (the name has a hash in
+  it), can replace the file.
+
+A change like this is yours: MAST tests the versions of `uv.lock`.
 
 ## Installing in containers
 
