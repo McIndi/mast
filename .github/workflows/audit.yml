@@ -111,11 +111,18 @@ jobs:
           echo "PY=$py" >> "$GITHUB_ENV"
           # The lock names every version, so uv resolves nothing here.
           uv pip install --python "$py" --no-deps -r requirements.txt wheel/*.whl
-      # cyclonedx-py is pinned by the commit of its tag v9.0.2.
+      # cyclonedx-py is pinned by the commit of its tag v9.0.2. Its own
+      # packages are pinned with exact versions and hashes in
+      # tools/cyclonedx-py-constraints.txt, which pip checks: a changed file
+      # fails the step. (uv tool run does not check hashes, so the tool is
+      # installed in its own environment.)
       - name: Make the SBOM
         run: |
-          uv tool run --from git+https://github.com/CycloneDX/cyclonedx-python@3a21961891a354b4d5657b3503e48bb4054ef1b1 \
-            cyclonedx-py environment "$PY" --pyproject pyproject.toml \
+          uv venv cdx-env
+          if [ "$RUNNER_OS" = "Windows" ]; then cdx=cdx-env/Scripts; else cdx=cdx-env/bin; fi
+          uv pip install --python "$cdx/python" --require-hashes --no-deps -r tools/cyclonedx-py-constraints.txt
+          uv pip install --python "$cdx/python" --no-deps git+https://github.com/CycloneDX/cyclonedx-python@3a21961891a354b4d5657b3503e48bb4054ef1b1
+          "$cdx/cyclonedx-py" environment "$PY" --pyproject pyproject.toml \
             --sv 1.6 --of JSON --mc-type application --output-reproducible \
             -o sbom.cdx.json
           "$PY" -c "import json; d = json.load(open('sbom.cdx.json')); print(d['specVersion'], len(d['components']), 'components')"
