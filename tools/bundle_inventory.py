@@ -197,6 +197,11 @@ def version_problems(zipname, dist, entry, lib_bytes):
     seen = found.group(1).decode() if found else "nothing"
     if seen == check["expect"]:
         return []
+    if check.get("detects") == "build-image change":
+        return [f"{zipname}: {dist.name} {dist.version}: {entry['file']} has the "
+                f"toolchain string {seen!r} where sbom/bundled-libs.json expects "
+                f"{check['expect']!r}. The build image of psycopg-binary changed, so "
+                f"the inferred version of {entry['library']} must be reviewed again"]
     return [f"{zipname}: {dist.name} {dist.version}: {entry['file']} has "
             f"{seen!r} where sbom/bundled-libs.json expects {check['expect']!r}; "
             "review the new build and update the file and THIRD_PARTY_NOTICES.md"]

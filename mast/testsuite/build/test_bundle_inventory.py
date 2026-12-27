@@ -111,6 +111,14 @@ class TestInventory(unittest.TestCase):
         self.assertTrue(any("libkeyutils.so.1.5" in p and "1.5.9" in p
                             for p in problems), problems)
 
+    def test_a_changed_build_image_is_named_as_such(self):
+        files = self.zip_with_libs("keyutils-1.5.8")
+        key = [k for k in files if "libcrypt-" in k][0]
+        files[key] = "clang version 23.0.0"
+        problems, _ = self.run_inventory(files)
+        self.assertTrue(any("build image" in p and "inferred" in p
+                            for p in problems), problems)
+
     def test_the_zip_must_carry_the_notices(self):
         path = make_zip(self.tmp, package("six", "1.17.0", "MIT"), "MAST-4.0.0_py3.15.2_linux.zip")
         problems, _ = bundle_inventory.inventory(path, DATA, "")

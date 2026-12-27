@@ -107,14 +107,15 @@
           {
             "file": "libcrypt.so.1",
             "library": "libxcrypt",
-            "version": "4.5.2",
+            "version": "4.5.2 (inferred)",
             "license": "LGPL-2.1-or-later",
             "source": "release asset libxcrypt-4.5.2.tar.xz",
             "lgpl": true,
             "check": {
+              "detects": "build-image change",
               "pattern": "clang version ([0-9]+\\.[0-9]+\\.[0-9]+)",
               "expect": "22.1.8",
-              "note": "libxcrypt has no version string; this is the toolchain of the manylinux2014 image that builds libxcrypt 4.5.2"
+              "note": "This is the toolchain string of the manylinux2014 image that builds libxcrypt. libxcrypt 4.5.2 is inferred from that image; the file has no libxcrypt version string. A difference means the build image changed, so the inferred version must be reviewed."
             }
           }
         ],
