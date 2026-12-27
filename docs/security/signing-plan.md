@@ -11,7 +11,7 @@ Status: draft for Grant. Nothing here is signed, published or switched on. Price
 - makes a second attestation that links each installer to its own SBOM,
 - attaches the SBOM of each installer, the SBOM of the wheel, the pip-audit report and a `SHA256SUMS` file to the release.
 
-MAST is not published to PyPI by `release.yml`. The repository `McIndi/mast` is public, and the McIndi organization is on the GitHub Free plan (read with the API on 2026-12-27). Release files have signed GitHub artifact attestations (Sigstore). The installers, the images and the Windows executables carry no code signature of their own: no Authenticode signature, and no cosign or key signature.
+MAST is not published to PyPI by `release.yml`. The repository `McIndi/mast` is public. Release files have signed GitHub artifact attestations (Sigstore). The installers, the images and the Windows executables carry no code signature of their own: no Authenticode signature, and no cosign or key signature.
 
 ## Options
 
@@ -33,7 +33,7 @@ MAST is not published to PyPI by `release.yml`. The repository `McIndi/mast` is 
 
 - An attestation is a signed claim about the workflow, repository, commit and trigger. It gives SLSA v1.0 Build Level 2 by itself. Public repositories use the Sigstore public good instance, and the record goes to a public log. Private repositories use GitHub's own Sigstore instance, which has no transparency log and works only with GitHub Actions. Source: [GitHub Docs, Artifact attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations).
 - Plan limit: public repositories on all current plans. Private or internal repositories need GitHub Enterprise Cloud. Not supported on GitHub Enterprise Server. Source: [actions/attest README](https://github.com/actions/attest). The GitHub Docs pages above state no plan limit, so this one rests on the README only.
-- Consequence for MAST: free today, because the repository is public. If it goes private, attestations stop on the Free plan. The organization is on the Free plan today.
+- Consequence for MAST: free today, because the repository is public. If it goes private, attestations stop on the Free plan.
 - A user checks a file with `gh attestation verify FILE -R McIndi/mast`.
 
 ### Azure Artifact Signing (called Trusted Signing before the rename) for Windows binaries
