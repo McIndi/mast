@@ -3,8 +3,9 @@ name: signing-draft
 # DRAFT. This workflow signs nothing. It runs only by hand, and it shows what
 # the signing plan (docs/security/signing-plan.md) would sign for a release
 # that is already published, and checks the attestations that the release
-# workflow made. The jobs that would sign are switched off: they run only if the repository variable SIGNING_ENABLED is true, and it is not set.
-# Do not switch them on before the plan is approved and the accounts exist.
+# workflow made. The cosign job is switched off: it runs only if the repository variable
+# SIGNING_ENABLED is true, and it is not set. The Azure step is a comment only.
+# Do not switch it on before the plan is approved and the accounts exist.
 on:
   workflow_dispatch:
     inputs:
@@ -56,26 +57,27 @@ jobs:
           echo "Would sign the files of $TAG with cosign sign-blob --bundle FILE.sigstore.json FILE"
           exit 1
 
-  # Plan, step 3: Authenticode signatures for the Windows binaries, with Azure
-  # Artifact Signing. It needs an Azure subscription, a validated identity and
-  # a certificate profile, which do not exist yet. The account, profile and
-  # endpoint would be repository variables, not secrets; the login would use
-  # OIDC, so no secret is stored.
-  windows-binaries:
-    if: ${{ vars.SIGNING_ENABLED == 'true' }}
-    needs: plan
-    runs-on: windows-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
-        with:
-          endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
-          signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
-          files-folder: ${{ github.workspace }}\sign
-          files-folder-filter: exe,dll
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
+  # Plan, step 3 (not a job yet): Authenticode signatures for the Windows
+  # binaries, with Azure Artifact Signing. It needs an Azure subscription, a
+  # validated identity and a certificate profile, which do not exist yet. This
+  # workflow must not hold a step that can sign, so this is only an outline:
+  #
+  #   windows-binaries:
+  #     runs-on: windows-latest
+  #     permissions: {contents: read, id-token: write}
+  #     steps:
+  #       - uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+  #         with:
+  #           endpoint: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
+  #           signing-account-name: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
+  #           certificate-profile-name: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+  #           files-folder: ${{ github.workspace }}\sign
+  #           files-folder-filter: exe,dll
+  #           file-digest: SHA256
+  #           timestamp-rfc3161: http://timestamp.acs.microsoft.com
+  #           timestamp-digest: SHA256
+  #
+  # The account, profile and endpoint would be repository variables, not
+  # secrets, and the login would use OIDC (azure/login), so no secret is
+  # stored. The signing would happen in the build job of release.yml, before
+  # the zip is made, not in this workflow.
