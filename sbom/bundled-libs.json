@@ -1,5 +1,5 @@
 {
-  "_about": "The libraries that wheels and the Python runtime carry inside them, for each platform that an installer ships. tools/bundle_inventory.py compares each installer with this file and fails on a library that is not here, or one that is here and missing from the installer. A new version of a distribution needs its own entry, and a change here goes with a change of THIRD_PARTY_NOTICES.md. The rulings are Grant's, of 2026-12-27.",
+  "_about": "The libraries that wheels and the Python runtime carry inside them, for each platform that an installer ships. tools/bundle_inventory.py compares each installer with this file and fails on a library that is not here, or one that is here and missing from the installer. A new version of a distribution needs its own entry, and a change here goes with a change of THIRD_PARTY_NOTICES.md. The rulings are Grant's, of 2026-12-27. An entry with a check names a regular expression for the bytes of the file, and the text that its first group must be. The inventory fails if they differ, so a new build of psycopg-binary is reviewed.",
   "distributions": {
     "psycopg-binary": {
       "3.3.9": {
@@ -23,7 +23,11 @@
             "library": "OpenSSL",
             "version": "3.5.9",
             "license": "Apache-2.0",
-            "source": "https://github.com/openssl/openssl/releases/tag/openssl-3.5.9"
+            "source": "https://github.com/openssl/openssl/releases/tag/openssl-3.5.9",
+            "check": {
+              "pattern": "OpenSSL (3\\.[0-9]+\\.[0-9]+)",
+              "expect": "3.5.9"
+            }
           },
           {
             "file": "libkrb5.so.3.3",
@@ -94,7 +98,11 @@
             "version": "1.5.8",
             "license": "LGPL-2.1-or-later",
             "source": "release asset keyutils-1.5.8-3.el7.src.rpm",
-            "lgpl": true
+            "lgpl": true,
+            "check": {
+              "pattern": "(?<![a-z])keyutils-([0-9]+\\.[0-9]+\\.[0-9]+)",
+              "expect": "1.5.8"
+            }
           },
           {
             "file": "libcrypt.so.1",
@@ -102,7 +110,12 @@
             "version": "4.5.2",
             "license": "LGPL-2.1-or-later",
             "source": "release asset libxcrypt-4.5.2.tar.xz",
-            "lgpl": true
+            "lgpl": true,
+            "check": {
+              "pattern": "clang version ([0-9]+\\.[0-9]+\\.[0-9]+)",
+              "expect": "22.1.8",
+              "note": "libxcrypt has no version string; this is the toolchain of the manylinux2014 image that builds libxcrypt 4.5.2"
+            }
           }
         ],
         "macos": [
@@ -125,7 +138,11 @@
             "library": "OpenSSL",
             "version": "3.5.9",
             "license": "Apache-2.0",
-            "source": "https://github.com/openssl/openssl/releases/tag/openssl-3.5.9"
+            "source": "https://github.com/openssl/openssl/releases/tag/openssl-3.5.9",
+            "check": {
+              "pattern": "OpenSSL (3\\.[0-9]+\\.[0-9]+)",
+              "expect": "3.5.9"
+            }
           },
           {
             "file": "libkrb5.3.3.dylib",
@@ -197,7 +214,11 @@
             "library": "OpenSSL",
             "version": "3.6.5",
             "license": "Apache-2.0",
-            "source": "https://github.com/openssl/openssl/releases/tag/openssl-3.6.5"
+            "source": "https://github.com/openssl/openssl/releases/tag/openssl-3.6.5",
+            "check": {
+              "pattern": "OpenSSL (3\\.[0-9]+\\.[0-9]+)",
+              "expect": "3.6.5"
+            }
           }
         ]
       }

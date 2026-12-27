@@ -186,6 +186,22 @@ def pip_vendored(archive):
     return []
 
 
+def version_problems(zipname, dist, entry, lib_bytes):
+    """Compare a version string in a library with bundled-libs.json. The
+    versions in the file were found by hand for one build of the wheel; a
+    different string means a new build, which a person must review."""
+    check = entry.get("check")
+    if not check:
+        return []
+    found = re.search(check["pattern"].encode(), lib_bytes[lib_key(entry["file"])])
+    seen = found.group(1).decode() if found else "nothing"
+    if seen == check["expect"]:
+        return []
+    return [f"{zipname}: {dist.name} {dist.version}: {entry['file']} has "
+            f"{seen!r} where sbom/bundled-libs.json expects {check['expect']!r}; "
+            "review the new build and update the file and THIRD_PARTY_NOTICES.md"]
+
+
 def inventory(zip_path, data, notices_text, own_names=OWN):
     """Return (problems, bundle) for one zip. `bundle` has the platform,
     the Python runtime, the packages with their libraries, and the files
@@ -202,6 +218,12 @@ def inventory(zip_path, data, notices_text, own_names=OWN):
             problems.append(f"{zip_path.name}: the folder licenses/ is not in the zip")
         dists = read_dists(archive)
         runtime = runtime_of(archive)
+        lib_bytes = {}
+        for n in names:
+            parts = n.split("/")
+            if len(parts) > 1 and not n.endswith("/") \
+                    and check_licenses._LIBS_DIR.fullmatch(parts[-2]):
+                lib_bytes[lib_key(parts[-1])] = archive.read(n)
         runtime_found = runtime_libs(archive, runtime, platform)
         vendored = pip_vendored(archive)
     for problem in check_licenses.check_distributions(dists, notices_text):
@@ -225,6 +247,8 @@ def inventory(zip_path, data, notices_text, own_names=OWN):
                     f"{zip_path.name}: sbom/bundled-libs.json lists {key} for "
                     f"{dist.name} {dist.version} on {platform}, and the zip lacks it")
             libraries = [listed[k] for k in sorted(set(keys) & set(listed))]
+            for entry in libraries:
+                problems += version_problems(zip_path.name, dist, entry, lib_bytes)
         packages.append({
             "name": dist.name, "version": dist.version,
             "license": licence_of(dist, reviewed),

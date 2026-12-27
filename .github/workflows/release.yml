@@ -456,12 +456,19 @@ jobs:
           cp sbom/sbom.cdx.json "dist/MAST-${version}_wheel_sbom.cdx.json"
           # The SBOM and the inventory of each installer
           cp inventory/*_sbom.cdx.json inventory/*_inventory.md dist/
-          # The source of the LGPL libraries in the Linux installer
+          # The source of the LGPL libraries in the Linux installer. The
+          # sha256 of each file is fixed in sbom/bundled-libs.json. The step
+          # fails if the host does not answer or the hash differs: there is
+          # no other copy to fall back on, and the release is not made.
+          # The licence of those libraries (LGPL) needs the source to be
+          # available for at least 3 years: keep each release of the
+          # bundles and its attached files for at least 3 years, and never
+          # delete a release of the bundles.
           python3 - <<'PY'
           import hashlib, json, urllib.request
           data = json.load(open("sbom/bundled-libs.json"))
           for item in data["lgpl_sources"].values():
-              body = urllib.request.urlopen(item["url"]).read()
+              body = urllib.request.urlopen(item["url"], timeout=60).read()
               if hashlib.sha256(body).hexdigest() != item["sha256"]:
                   raise SystemExit(f"{item['file']}: the checksum is not the one of sbom/bundled-libs.json")
               open("dist/" + item["file"], "wb").write(body)

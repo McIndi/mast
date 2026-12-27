@@ -84,6 +84,33 @@ class TestInventory(unittest.TestCase):
         self.assertTrue(any("libkeyutils.so.1.5" in p and "lacks" in p
                             for p in problems), problems)
 
+    def zip_with_libs(self, keyutils_string):
+        entries = {e["file"]: e for e in
+                   DATA["distributions"]["psycopg-binary"]["3.3.9"]["linux"]}
+        record = []
+        files = {}
+        for key, entry in entries.items():
+            name = key.replace(".so", "-12345678.so", 1)
+            record.append("psycopg_binary.libs/" + name)
+            text = "nothing"
+            check = entry.get("check")
+            if check:
+                text = {"libkeyutils.so.1.5": keyutils_string,
+                        "libcrypt.so.1": "clang version 22.1.8",
+                        "libcrypto.so.3": "OpenSSL 3.5.9"}[key]
+            files["python/3.15.2/lib/python3.15/site-packages/psycopg_binary.libs/" + name] = text
+        files.update(package("psycopg-binary", "3.3.9", "LGPL-3.0-only", record))
+        return files
+
+    def test_the_version_strings_of_the_libraries_match(self):
+        problems, _ = self.run_inventory(self.zip_with_libs("keyutils-1.5.8"))
+        self.assertEqual([p for p in problems if "expects" in p], [])
+
+    def test_a_changed_version_string_is_a_problem(self):
+        problems, _ = self.run_inventory(self.zip_with_libs("keyutils-1.5.9"))
+        self.assertTrue(any("libkeyutils.so.1.5" in p and "1.5.9" in p
+                            for p in problems), problems)
+
     def test_the_zip_must_carry_the_notices(self):
         path = make_zip(self.tmp, package("six", "1.17.0", "MIT"), "MAST-4.0.0_py3.15.2_linux.zip")
         problems, _ = bundle_inventory.inventory(path, DATA, "")

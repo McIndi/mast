@@ -48,7 +48,12 @@ The wheels of psycopg-binary carry copies of other projects' libraries. They are
 | `libkeyutils-*.so.1.5` | keyutils 1.5.8 (keyutils-libs-1.5.8-3.el7) | **LGPL-2.1-or-later** | keyutils-1.5.8-3.el7.src.rpm (see below) |
 | `libcrypt-*.so.1` | libxcrypt 4.5.2 | **LGPL-2.1-or-later** | libxcrypt-4.5.2.tar.xz (see below) |
 
-How the two LGPL versions were found. The string `keyutils-1.5.8` is in the file `libkeyutils`, and `psycopg/tools/ci/build_libpq.sh` at the tag 3.3.9 installs `keyutils-libs-devel` with yum in the manylinux2014 image (CentOS 7), where 1.5.8-3.el7 is the only build of 1.5.8. The pypa/manylinux image that cibuildwheel 4.2.0 pins for manylinux2014 (2026.08.04-1) builds libxcrypt 4.5.2 from source; `libcrypt` carries the clang 22.1.8 string of that image. These versions were not compared with a build log of psycopg.
+Evidence for the two LGPL libraries, one line each:
+
+- libkeyutils 1.5.8: inferred from the version string `keyutils-1.5.8` in the `.so` and from the yum install of `keyutils-libs` in the build of psycopg 3.3.9 on the manylinux2014 image (CentOS 7, where 1.5.8-3.el7 is the only build of 1.5.8).
+- libcrypt (libxcrypt) 4.5.2: inferred from the manylinux2014 image pin of cibuildwheel 4.2.0 (2026.08.04-1), which builds libxcrypt 4.5.2 from source, and from the clang 22.1.8 string of that image in the `.so` (the file has no version string of its own).
+
+The release build compares these strings with `sbom/bundled-libs.json` and fails if a new build of psycopg-binary changes them. How the two versions were found. The string `keyutils-1.5.8` is in the file `libkeyutils`, and `psycopg/tools/ci/build_libpq.sh` at the tag 3.3.9 installs `keyutils-libs-devel` with yum in the manylinux2014 image (CentOS 7), where 1.5.8-3.el7 is the only build of 1.5.8. The pypa/manylinux image that cibuildwheel 4.2.0 pins for manylinux2014 (2026.08.04-1) builds libxcrypt 4.5.2 from source; `libcrypt` carries the clang 22.1.8 string of that image. These versions were not compared with a build log of psycopg.
 
 ### macOS arm64 and x86_64 (`psycopg_binary/.dylibs/`)
 

@@ -678,5 +678,9 @@ the newest section of the release notes has that version (a test does
 too), merges that, and
 pushes the tag `v<version>` on `main` (`v<version>-rc1` for a release
 candidate). The release workflow refuses a tag that does not match the
-version. (The versions of MAST 3.x, on the branch `version_3`, follow the
+version. Keep each release and the files attached to it (the installers
+and the source of their LGPL libraries) for at least 3 years, and never
+delete one: the written offer of `THIRD_PARTY_NOTICES.md` depends on
+them. When `psycopg-binary` changes version, the build fails until
+`sbom/bundled-libs.json` and the notices are reviewed for it. (The versions of MAST 3.x, on the branch `version_3`, follow the
 Python of the installer, such as 3.15.2.1.)
