@@ -87,9 +87,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The packages differ by platform (colorama on Windows, for
-        # example), so the licences are checked on each. The release gets
-        # the SBOM of Linux.
+        # A few packages exist on one platform only (pywin32 on Windows),
+        # so the licences are checked on each. The release attaches the
+        # SBOM of Linux, as the inventory of the wheel. The SBOM of each
+        # installer comes from tools/bundle_inventory.py (see release.yml).
         os: [ubuntu-latest, windows-latest, macos-latest]
     defaults:
       run:

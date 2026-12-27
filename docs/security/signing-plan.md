@@ -8,10 +8,10 @@ Status: draft for Grant. Nothing here is signed, published or switched on. Price
 
 - builds the installers (4 platforms, 4 bundles each) and the GHCR images,
 - makes a GitHub artifact attestation of the build (SLSA provenance) for each installer and each image,
-- makes a second attestation that links each installer to the SBOM,
-- attaches the SBOM, the pip-audit report and a `SHA256SUMS` file to the release.
+- makes a second attestation that links each installer to its own SBOM,
+- attaches the SBOM of each installer, the SBOM of the wheel, the pip-audit report and a `SHA256SUMS` file to the release.
 
-MAST is not published to PyPI by `release.yml`. The repository `McIndi/mast` is public, and the McIndi organization is on the GitHub Free plan (read with the API on 2026-12-27). Nothing is signed with a key or a certificate.
+MAST is not published to PyPI by `release.yml`. The repository `McIndi/mast` is public, and the McIndi organization is on the GitHub Free plan (read with the API on 2026-12-27). Release files have signed GitHub artifact attestations (Sigstore). The installers, the images and the Windows executables carry no code signature of their own: no Authenticode signature, and no cosign or key signature.
 
 ## Options
 
@@ -63,9 +63,9 @@ MAST is not published to PyPI by `release.yml`. The repository `McIndi/mast` is 
 `.github/workflows/signing-draft.yml` is a draft behind `workflow_dispatch`. It:
 
 - downloads the files of a published release and runs `gh attestation verify` on each installer (read only),
-- has two jobs for cosign and Azure that run only when the repository variable `SIGNING_ENABLED` is `true`. It is not set. They hold no secrets: Azure would use OIDC and repository variables.
+- has a job for cosign that runs only when the repository variable `SIGNING_ENABLED` is `true`, and only prints what it would do and fails. The variable is not set. The Azure step is a comment: the workflow has no step that can sign a Windows file. It would use OIDC and repository variables, no secrets.
 
-Nothing in it signs a file today, and `release.yml` does not call it. The actions in it are pinned by commit SHA: `sigstore/cosign-installer` v4.1.4 and `Azure/artifact-signing-action` v2.0.0.
+Nothing in it signs a file today, and `release.yml` does not call it. The action in it is pinned by commit SHA: `sigstore/cosign-installer` v4.1.4. The outline of the Azure step names `Azure/artifact-signing-action` v2.0.0 (`c7ab2a863ab5f9a846ddb8265964877ef296ee82`).
 
 ## Unchecked
 
