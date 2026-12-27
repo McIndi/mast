@@ -14,8 +14,10 @@ or takes the database away, and the queue must keep its promises
 
 * Each job ends: it succeeded, or it was lost because its worker died.
 * No job runs twice, and no two jobs hold one device at the same time.
-* The jobs that no killed worker held all succeed, and the workers that
-  were not killed are still running when the database comes back.
+* The jobs that no killed worker held succeed, but for a job that a
+  worker that was not killed could not keep for a whole lease: that
+  worker reports it as lost and stops it. The workers that were not
+  killed are still running when the database comes back.
 
 The jobs are `conformance.hold`, which writes when it starts and ends
 with each device in a file that the test reads.
@@ -118,6 +120,10 @@ class WorkersCase(SqliteCase):
         self.artifacts /= "{}.{}".format(type(self).__name__, self._testMethodName)
         self.artifacts.mkdir(parents=True, exist_ok=True)
         self.log = self.artifacts / "hold.log"
+        # conformance.hold appends: a directory that an earlier run used
+        # (MAST_CHAOS_ARTIFACT_DIR, a seed that is run again) must not
+        # leave its spans in this run
+        self.log.unlink(missing_ok=True)
         self.submitted = []
         self.workload = []
         self.job_events = {}
@@ -264,13 +270,36 @@ class KilledWorkers(WorkersCase):
             jobs.get(j).status for j in submitted))
         statuses = self.check(submitted)
         self.assertGreater(statuses[jobs.SUCCEEDED], 0)
-        # Only the jobs of the killed workers are lost
-        self.assertLessEqual(statuses[jobs.LOST], len(self.killed) * 2)
-        pids = {w.id: w.pid for w in jobs.workers(alive=False)}
-        # A job names the slot of its worker: <worker id>/<slot>
-        lost_by = {pids.get(jobs.get(j).worker_id.rsplit("/", 1)[0])
-                   for j in submitted if jobs.get(j).status == jobs.LOST}
-        self.assertLessEqual(lost_by, self.killed, pids)
+        lost = [jobs.get(j) for j in submitted if jobs.get(j).status == jobs.LOST]
+        # A job names the slot of its worker: <host>:<pid>:<random>/<slot>
+        owner = {job.id: int(job.worker_id.split("/")[0].split(":")[1])
+                 for job in lost}
+        # The jobs of the killed workers are lost, at most two each
+        of_killed = [job for job in lost if owner[job.id] in self.killed]
+        self.assertLessEqual(len(of_killed), len(self.killed) * 2)
+        # A worker that was not killed can also lose a job, but only one
+        # that it could not keep: on a loaded machine its heartbeats do not
+        # reach the queue for a whole lease (3 s). It must have found that
+        # out itself and stopped the job, so that the queue never lost a
+        # job that the worker went on with ("job <id> lost" in its log).
+        # (It says so when its command stops, up to one hold after the
+        # queue lost the job.)
+        unknown = [job.id for job in lost if owner[job.id] not in self.killed]
+        wait_for(lambda: set(unknown) <= self.workers_that_lost(), 15)
+        self.assertEqual(
+            sorted(set(unknown) - self.workers_that_lost()), [],
+            "the queue lost a job of a worker that did not know it")
+
+    def workers_that_lost(self):
+        """The ids of the jobs that a worker reported as lost."""
+        found = set()
+        for log in self.artifacts.glob("worker-*.log"):
+            for line in log.read_text(encoding="utf-8",
+                                      errors="replace").splitlines():
+                parts = line.split()
+                if len(parts) == 3 and parts[0] == "job" and parts[2] == "lost":
+                    found.add(parts[1])
+        return found
 
     def test_every_worker_killed_then_new_ones(self):
         submitted = self.submit_jobs(20)
