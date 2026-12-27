@@ -119,10 +119,15 @@ jobs:
       - name: Make the SBOM
         run: |
           uv venv cdx-env
-          if [ "$RUNNER_OS" = "Windows" ]; then cdx=cdx-env/Scripts; else cdx=cdx-env/bin; fi
-          uv pip install --python "$cdx/python" --require-hashes --no-deps -r tools/cyclonedx-py-constraints.txt
-          uv pip install --python "$cdx/python" --no-deps git+https://github.com/CycloneDX/cyclonedx-python@3a21961891a354b4d5657b3503e48bb4054ef1b1
-          "$cdx/cyclonedx-py" environment "$PY" --pyproject pyproject.toml \
+          # The interpreter and the scripts of a venv have other names on Windows
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cdx_py=cdx-env/Scripts/python.exe; cdx_tool=cdx-env/Scripts/cyclonedx-py.exe
+          else
+            cdx_py=cdx-env/bin/python; cdx_tool=cdx-env/bin/cyclonedx-py
+          fi
+          uv pip install --python "$cdx_py" --require-hashes --no-deps -r tools/cyclonedx-py-constraints.txt
+          uv pip install --python "$cdx_py" --no-deps git+https://github.com/CycloneDX/cyclonedx-python@3a21961891a354b4d5657b3503e48bb4054ef1b1
+          "$cdx_tool" environment "$PY" --pyproject pyproject.toml \
             --sv 1.6 --of JSON --mc-type application --output-reproducible \
             -o sbom.cdx.json
           "$PY" -c "import json; d = json.load(open('sbom.cdx.json')); print(d['specVersion'], len(d['components']), 'components')"
