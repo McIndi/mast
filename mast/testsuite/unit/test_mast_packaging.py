@@ -102,6 +102,13 @@ class TestMASTMetadataExists(unittest.TestCase):
                 "metadata")
 
 
+# The files of licenses/ in the root of the checkout
+CORE_LICENSE_TEXTS = [
+    "Apache-2.0.txt", "BSD-3-Clause-CherryPy.txt", "GPL-3.0.txt",
+    "LGPL-2.1.txt", "LGPL-3.0.txt", "MPL-2.0.txt",
+]
+
+
 @unittest.skipIf(_installed_distribution() is None,
                  "MAST is not installed, so there is no package metadata")
 class TestMASTPackaging(unittest.TestCase):
@@ -126,13 +133,26 @@ class TestMASTPackaging(unittest.TestCase):
         # `licenses/LICENSE`. The field is the same in both.
         for name in [CORE] + _plugin_distributions():
             with self.subTest(distribution=name):
+                expected = ["LICENSE"]
+                if name == CORE:
+                    # The core also ships the notices of the third-party
+                    # packages and the texts of their licences.
+                    expected += ["THIRD_PARTY_NOTICES.md"] + [
+                        "licenses/" + text for text in CORE_LICENSE_TEXTS]
                 self.assertEqual(
-                    metadata.metadata(name).get_all("License-File"),
-                    ["LICENSE"], "LICENSE is not in the metadata")
+                    sorted(metadata.metadata(name).get_all("License-File")),
+                    sorted(expected), "the licence files are not in the metadata")
                 if name in MCINDI:
                     self.assertEqual(
                         metadata.metadata(name)["License-Expression"],
                         "BUSL-1.1")
+
+    def test_the_list_of_licence_texts_is_the_folder(self):
+        folder = Path(mast.__file__).resolve().parents[1] / "licenses"
+        if not folder.is_dir():
+            self.skipTest("no licenses/ folder: not a checkout")
+        self.assertEqual(sorted(p.name for p in folder.iterdir()),
+                         sorted(CORE_LICENSE_TEXTS))
 
     def test_no_module_says_it_is_under_the_gpl(self):
         # From 4.0.0, MAST and its plugins are licensed under the BSL
