@@ -3,9 +3,11 @@ name: release
 # Builds the MAST installers when a version tag is pushed, and attaches them
 # to a published GitHub release. The installers are only built if the unit and
 # integration tests pass for the tagged commit, and if no package of uv.lock
-# has a known vulnerability. The release also gets the report of that check
-# and a software bill of materials (SBOM) of the packages, and each
-# installer and image an attestation of its build and of its SBOM.
+# has a known vulnerability, and if each package of the wheel has an
+# accepted licence. The release also gets the report of the vulnerability
+# check and a software bill of materials (SBOM) of the wheel and its runtime
+# packages, and each installer and image an attestation of its build and of
+# its SBOM.
 
 on:
   push:
@@ -358,6 +360,10 @@ jobs:
         with:
           name: audit
           path: audit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom-ubuntu-latest
+          path: sbom
       # Each installer gets an attestation of where it was built (SLSA
       # provenance), and one that the SBOM lists its packages. Check one
       # with: gh attestation verify FILE -R OWNER/mast
@@ -369,7 +375,7 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/*.zip
-          sbom-path: audit/sbom.cdx.json
+          sbom-path: sbom/sbom.cdx.json
       - name: Publish a release with the installers
         env:
           GH_TOKEN: ${{ github.token }}
@@ -379,7 +385,7 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           cp audit/pip-audit.json "dist/MAST-${version}_pip-audit.json"
-          cp audit/sbom.cdx.json "dist/MAST-${version}_sbom.cdx.json"
+          cp sbom/sbom.cdx.json "dist/MAST-${version}_sbom.cdx.json"
           ls -l dist
           (cd dist && sha256sum *.zip *.json > SHA256SUMS)
           flags=("--latest=$LATEST")
