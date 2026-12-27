@@ -1045,6 +1045,7 @@ dependencies = [
     { name = "pywin32", marker = "sys_platform == 'win32'" },
     { name = "requests" },
     { name = "sqlalchemy" },
+    { name = "tempora" },
 ]
 
 [package.dev-dependencies]
@@ -1078,6 +1079,7 @@ requires-dist = [
     { name = "pywin32", marker = "sys_platform == 'win32'" },
     { name = "requests", specifier = ">=2.25.0" },
     { name = "sqlalchemy", specifier = ">=2.0.31" },
+    { name = "tempora", specifier = "==5.12.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -1701,7 +1703,7 @@ wheels = [
 
 [[package]]
 name = "tempora"
-version = "5.13.0"
+version = "5.12.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jaraco-collections" },
@@ -1710,9 +1712,9 @@ dependencies = [
     { name = "python-dateutil" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e5/86/dc12e1334b1ad37dc6a2763330b83feedd3751371b30257cf8bd06e533bc/tempora-5.13.0.tar.gz", hash = "sha256:1e6fe03d8c9ccec557e58f18bf3743e6c1a7b09b32bcda07b73be233ef5b24c1", size = 17139, upload-time = "2026-10-01T21:06:58.96Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fb/91/452a0eeae4a8745ded74cfba94e96a66f85fe0edf1d0697f031b0204ac07/tempora-5.12.0.tar.gz", hash = "sha256:b49b78cc7ec0b252bfbd74cef0187121b18e4f5a0c57e3b9c3d8fc15090af3b4", size = 20481, upload-time = "2026-07-14T01:28:10.642Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/64/e1/e43758bd6ca6c73f885472f48450e3cc808ac07f9a871123444ef95b2aae/tempora-5.13.0-py3-none-any.whl", hash = "sha256:bf5eae4209e0f320778bf375240dcac800f7eb8e838eafee77a349723fca343b", size = 15961, upload-time = "2026-10-01T21:06:58.067Z" },
+    { url = "https://files.pythonhosted.org/packages/ec/9e/4d84da6edba51bab06be6ff8b1ccf93cc19b0ef4ab6ffcab1f873134bec3/tempora-5.12.0-py3-none-any.whl", hash = "sha256:0f313689c4d83341acc806d7e6693864729606868cbc7709c4c121969d0909cc", size = 19428, upload-time = "2026-07-14T01:28:09.743Z" },
 ]
 
 [[package]]
