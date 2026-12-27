@@ -168,6 +168,7 @@ def build(args, platform, machine):
     assemble.install_mast(python, wheels)
     scripts.make_relocatable(python, platform)
     assemble.copy_home_files(REPO, home, bundle)
+    assemble.copy_notices(REPO, home)
     assemble.write_launchers(REPO, home, version, platform)
     mast_version = assemble.read_mast_version(python, home)
     assemble.check_bundle(home)

@@ -20,7 +20,7 @@ version = "4.0.0"
 description = "MAST: the core of McIndi's Automated Solutions Tool"
 readme = "README.md"
 license = "BUSL-1.1"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/*"]
 authors = [
     { name = "Clifford Bressette", email = "cliffordbressette@mcindi.com" },
 ]

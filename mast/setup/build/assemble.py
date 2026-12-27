@@ -250,6 +250,30 @@ def copy_home_files(repo, home, bundle="all"):
         shutil.copy2(source, destination)
 
 
+# The files of the licences that go to the top of every installer.
+NOTICE_FILES = ("LICENSE", "THIRD_PARTY_NOTICES.md")
+NOTICE_FOLDER = "licenses"
+
+
+def copy_notices(repo, home):
+    """
+    Copy LICENSE, THIRD_PARTY_NOTICES.md and the folder `licenses` of the
+    checkout to the top of the home, so that the installer carries the
+    licences of what it ships. Missing files are an error: an installer
+    without them must not be shipped.
+    """
+    repo, home = Path(repo), Path(home)
+    missing = [name for name in NOTICE_FILES if not (repo / name).is_file()]
+    if not (repo / NOTICE_FOLDER).is_dir():
+        missing.append(NOTICE_FOLDER + "/")
+    if missing:
+        raise BundleError(f"Missing in the checkout: {', '.join(missing)}")
+    for name in NOTICE_FILES:
+        shutil.copy2(repo / name, home / name)
+    shutil.copytree(repo / NOTICE_FOLDER, home / NOTICE_FOLDER,
+                    dirs_exist_ok=True)
+
+
 def write_launchers(repo, home, version, platform):
     """
     Write the launchers of the platform into the home, with the Python

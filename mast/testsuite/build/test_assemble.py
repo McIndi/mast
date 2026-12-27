@@ -149,6 +149,36 @@ class TestLayout(FakeRepoTestCase):
                  if p.startswith("etc/local/")]
         self.assertEqual(local, ["etc/local/.empty"])
 
+    def test_copy_notices_puts_the_licences_at_the_top(self):
+        for name in assemble.NOTICE_FILES:
+            (self.repo / name).write_text("text of " + name, encoding="utf-8")
+        (self.repo / "licenses").mkdir()
+        (self.repo / "licenses" / "MPL-2.0.txt").write_text("mpl")
+        home = self.tmp / "home"
+        home.mkdir()
+        assemble.copy_notices(self.repo, home)
+        self.assertEqual((home / "THIRD_PARTY_NOTICES.md").read_text(),
+                         "text of THIRD_PARTY_NOTICES.md")
+        self.assertEqual((home / "licenses" / "MPL-2.0.txt").read_text(),
+                         "mpl")
+
+    def test_copy_notices_refuses_a_checkout_without_them(self):
+        home = self.tmp / "home"
+        home.mkdir()
+        with self.assertRaises(assemble.BundleError) as found:
+            assemble.copy_notices(self.repo, home)
+        self.assertIn("THIRD_PARTY_NOTICES.md", str(found.exception))
+
+    def test_the_checkout_has_the_notices(self):
+        repo = Path(__file__).resolve().parents[3]
+        home = self.tmp / "notices-home"
+        home.mkdir()
+        assemble.copy_notices(repo, home)
+        found = {p.name for p in (home / "licenses").iterdir()}
+        self.assertTrue({"MPL-2.0.txt", "Apache-2.0.txt", "LGPL-2.1.txt",
+                         "LGPL-3.0.txt", "GPL-3.0.txt",
+                         "BSD-3-Clause-CherryPy.txt"} <= found)
+
     def test_file_at_the_top_is_refused(self):
         self.write_home_file("README", "")
         git(self.repo, "add", "-A")

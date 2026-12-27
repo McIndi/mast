@@ -2,8 +2,8 @@
 
 Copied from the Adapt repository (tools/check_licenses.py, adapt PR 44), with
 three changes for MAST: ZPL-2.1 is on the allow list (the policy lists it),
-the MAST package itself is skipped (BUSL-1.1 is its own licence), and
-REVIEWED_PACKAGES starts empty. Grant owns the policy and the review entries.
+the MAST packages themselves are skipped (BUSL-1.1 is their own licence), and
+REVIEWED_PACKAGES has Grant's rulings. Grant owns the policy and the review entries.
 
 Policy: McIndi licence policy of 2026-12-23. LGPL and MPL-2.0 are reviewed-only:
 they are not on the allow list, so a package under either needs a
@@ -94,10 +94,58 @@ ALLOWED = {_norm(x).casefold() for x in _SPDX + _LEGACY}
 # Packages accepted after a manual check. Key: (lower-case name, exact
 # version). Value: the reason, including where the licence was checked and
 # what the licence requires of a closed build. A new version needs a new entry.
-REVIEWED_PACKAGES: dict[tuple[str, str], str] = {}
+REVIEWED_PACKAGES: dict[tuple[str, str], str] = {
+    # Grant's rulings of 2026-12-27 (PR 265). The licence texts are in
+    # licenses/, and THIRD_PARTY_NOTICES.md has the source links.
+    ("cherrypy", "18.10.0"): (
+        "Allowed as BSD-3-Clause. LICENSE.md at tag v18.10.0 is the BSD "
+        "3-clause text (licenses/BSD-3-Clause-CherryPy.txt); 'Freely "
+        "Distributable' is an old classifier only. "
+        "Source: https://github.com/cherrypy/cherrypy/tree/v18.10.0"
+    ),
+    ("certifi", "2026.10.23"): (
+        "Allowed as MPL-2.0, used unmodified from PyPI, with no change to "
+        "its files, so no MPL source needs publishing; the licence text is "
+        "in licenses/MPL-2.0.txt. Source: "
+        "https://pypi.org/project/certifi/2026.10.23/. Each new version "
+        "needs a new entry."
+    ),
+    ("dulwich", "1.2.21"): (
+        "Allowed. The declaration is 'Apache-2.0 OR GPL-2.0-or-later'. "
+        "McIndi chooses Apache-2.0 (licenses/Apache-2.0.txt). "
+        "Source: https://pypi.org/project/dulwich/1.2.21/"
+    ),
+    ("paramiko", "5.1.0"): (
+        "Allowed. LGPL-2.1, a normal package from PyPI that a user can "
+        "replace (docs: the install guide, 'Replacing a library'). "
+        "Text: licenses/LGPL-2.1.txt. "
+        "Source: https://pypi.org/project/paramiko/5.1.0/"
+    ),
+    ("psycopg", "3.3.9"): (
+        "Allowed. LGPL-3.0-only, a normal package from PyPI that a user "
+        "can replace. Text: licenses/LGPL-3.0.txt (and licenses/GPL-3.0.txt "
+        "that it refers to). Source: https://pypi.org/project/psycopg/3.3.9/"
+    ),
+    ("psycopg-binary", "3.3.9"): (
+        "Allowed. LGPL-3.0-only, a normal package from PyPI that a user "
+        "can replace (psycopg[c] with the system libpq). It bundles "
+        "libraries, listed in THIRD_PARTY_NOTICES.md, among them two "
+        "LGPL-2.1-or-later libraries in the Linux wheel: libkeyutils and "
+        "libcrypt (libxcrypt). Texts: licenses/LGPL-3.0.txt and "
+        "licenses/LGPL-2.1.txt. Source of the package: "
+        "https://github.com/psycopg/psycopg/tree/3.3.9 and "
+        "https://pypi.org/project/psycopg-c/3.3.9/. Source of the two "
+        "libraries: the release of MAST has keyutils-1.5.8-3.el7.src.rpm "
+        "and libxcrypt-4.5.2.tar.xz as assets."
+    ),
+    # tempora 5.13.0 ships no licence text and no licence metadata, so it
+    # has no entry here and pyproject.toml pins tempora==5.12.0 (Apache-2.0
+    # in its metadata). Do not add an entry for 5.13.0 without a licence.
+}
 
-# The package that this repository ships. Its licence is BUSL-1.1.
-SELF = "mcindi-mast"
+# The distributions that this repository ships (the core and the plugins).
+# Their licence is BUSL-1.1.
+SELF = {"mcindi-mast", "mcindi-mast-datapower", "mcindi-mast-linux"}
 
 _WORD = re.compile(r"\(|\)|[^\s()]+")
 
@@ -254,7 +302,7 @@ def check_distributions(dists, notices_text: str | None = None) -> list[str]:
     problems = []
     for dist in dists:
         name = dist.metadata.get("Name") or ""
-        if not name or name.lower().replace("_", "-") == SELF:
+        if not name or name.lower().replace("_", "-") in SELF:
             continue
         version = dist.version or ""
         folders = bundled_lib_folders(dist)
