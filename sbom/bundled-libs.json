@@ -1,0 +1,290 @@
+{
+  "_about": "The libraries that wheels and the Python runtime carry inside them, for each platform that an installer ships. tools/bundle_inventory.py compares each installer with this file and fails on a library that is not here, or one that is here and missing from the installer. A new version of a distribution needs its own entry, and a change here goes with a change of THIRD_PARTY_NOTICES.md. The rulings are Grant's, of 2026-12-27.",
+  "distributions": {
+    "psycopg-binary": {
+      "3.3.9": {
+        "linux": [
+          {
+            "file": "libpq.so.5.18",
+            "library": "PostgreSQL libpq",
+            "version": "18.6",
+            "license": "PostgreSQL",
+            "source": "https://www.postgresql.org/ftp/source/v18.6/"
+          },
+          {
+            "file": "libssl.so.3",
+            "library": "OpenSSL",
+            "version": "3.5.9",
+            "license": "Apache-2.0",
+            "source": "https://github.com/openssl/openssl/releases/tag/openssl-3.5.9"
+          },
+          {
+            "file": "libcrypto.so.3",
+            "library": "OpenSSL",
+            "version": "3.5.9",
+            "license": "Apache-2.0",
+            "source": "https://github.com/openssl/openssl/releases/tag/openssl-3.5.9"
+          },
+          {
+            "file": "libkrb5.so.3.3",
+            "library": "MIT Kerberos 5",
+            "version": "1.22.2",
+            "license": "krb5",
+            "source": "https://kerberos.org/dist/krb5/1.22/krb5-1.22.2.tar.gz"
+          },
+          {
+            "file": "libk5crypto.so.3.1",
+            "library": "MIT Kerberos 5",
+            "version": "1.22.2",
+            "license": "krb5",
+            "source": "https://kerberos.org/dist/krb5/1.22/krb5-1.22.2.tar.gz"
+          },
+          {
+            "file": "libgssapi_krb5.so.2.2",
+            "library": "MIT Kerberos 5",
+            "version": "1.22.2",
+            "license": "krb5",
+            "source": "https://kerberos.org/dist/krb5/1.22/krb5-1.22.2.tar.gz"
+          },
+          {
+            "file": "libkrb5support.so.0.1",
+            "library": "MIT Kerberos 5",
+            "version": "1.22.2",
+            "license": "krb5",
+            "source": "https://kerberos.org/dist/krb5/1.22/krb5-1.22.2.tar.gz"
+          },
+          {
+            "file": "libcom_err.so.3.0",
+            "library": "MIT Kerberos 5 (libcom_err)",
+            "version": "1.22.2",
+            "license": "krb5",
+            "source": "https://kerberos.org/dist/krb5/1.22/krb5-1.22.2.tar.gz"
+          },
+          {
+            "file": "libcom_err.so.2.1",
+            "library": "libcom_err of e2fsprogs (CentOS 7)",
+            "version": "not recorded",
+            "license": "MIT",
+            "source": "CentOS 7 source package e2fsprogs"
+          },
+          {
+            "file": "libldap.so.2.0.200",
+            "library": "OpenLDAP",
+            "version": "2.6.16",
+            "license": "OLDAP-2.8",
+            "source": "https://www.openldap.org/software/download/OpenLDAP/openldap-release/"
+          },
+          {
+            "file": "liblber.so.2.0.200",
+            "library": "OpenLDAP",
+            "version": "2.6.16",
+            "license": "OLDAP-2.8",
+            "source": "https://www.openldap.org/software/download/OpenLDAP/openldap-release/"
+          },
+          {
+            "file": "libsasl2.so.3.0.0",
+            "library": "Cyrus SASL (CentOS 7)",
+            "version": "2.1.26",
+            "license": "BSD-style (CMU)",
+            "source": "CentOS 7 source package cyrus-sasl"
+          },
+          {
+            "file": "libkeyutils.so.1.5",
+            "library": "keyutils (keyutils-libs-1.5.8-3.el7)",
+            "version": "1.5.8",
+            "license": "LGPL-2.1-or-later",
+            "source": "release asset keyutils-1.5.8-3.el7.src.rpm",
+            "lgpl": true
+          },
+          {
+            "file": "libcrypt.so.1",
+            "library": "libxcrypt",
+            "version": "4.5.2",
+            "license": "LGPL-2.1-or-later",
+            "source": "release asset libxcrypt-4.5.2.tar.xz",
+            "lgpl": true
+          }
+        ],
+        "macos": [
+          {
+            "file": "libpq.5.dylib",
+            "library": "PostgreSQL libpq",
+            "version": "18.6",
+            "license": "PostgreSQL",
+            "source": "https://www.postgresql.org/ftp/source/v18.6/"
+          },
+          {
+            "file": "libssl.3.dylib",
+            "library": "OpenSSL",
+            "version": "3.5.9",
+            "license": "Apache-2.0",
+            "source": "https://github.com/openssl/openssl/releases/tag/openssl-3.5.9"
+          },
+          {
+            "file": "libcrypto.3.dylib",
+            "library": "OpenSSL",
+            "version": "3.5.9",
+            "license": "Apache-2.0",
+            "source": "https://github.com/openssl/openssl/releases/tag/openssl-3.5.9"
+          },
+          {
+            "file": "libkrb5.3.3.dylib",
+            "library": "MIT Kerberos 5",
+            "version": "1.22.2",
+            "license": "krb5",
+            "source": "https://kerberos.org/dist/krb5/1.22/krb5-1.22.2.tar.gz"
+          },
+          {
+            "file": "libk5crypto.3.1.dylib",
+            "library": "MIT Kerberos 5",
+            "version": "1.22.2",
+            "license": "krb5",
+            "source": "https://kerberos.org/dist/krb5/1.22/krb5-1.22.2.tar.gz"
+          },
+          {
+            "file": "libgssapi_krb5.2.2.dylib",
+            "library": "MIT Kerberos 5",
+            "version": "1.22.2",
+            "license": "krb5",
+            "source": "https://kerberos.org/dist/krb5/1.22/krb5-1.22.2.tar.gz"
+          },
+          {
+            "file": "libkrb5support.1.1.dylib",
+            "library": "MIT Kerberos 5",
+            "version": "1.22.2",
+            "license": "krb5",
+            "source": "https://kerberos.org/dist/krb5/1.22/krb5-1.22.2.tar.gz"
+          },
+          {
+            "file": "libcom_err.3.0.dylib",
+            "library": "MIT Kerberos 5 (libcom_err)",
+            "version": "1.22.2",
+            "license": "krb5",
+            "source": "https://kerberos.org/dist/krb5/1.22/krb5-1.22.2.tar.gz"
+          },
+          {
+            "file": "libldap.2.dylib",
+            "library": "OpenLDAP",
+            "version": "2.6.16",
+            "license": "OLDAP-2.8",
+            "source": "https://www.openldap.org/software/download/OpenLDAP/openldap-release/"
+          },
+          {
+            "file": "liblber.2.dylib",
+            "library": "OpenLDAP",
+            "version": "2.6.16",
+            "license": "OLDAP-2.8",
+            "source": "https://www.openldap.org/software/download/OpenLDAP/openldap-release/"
+          }
+        ],
+        "windows": [
+          {
+            "file": "libpq.dll",
+            "library": "PostgreSQL libpq",
+            "version": "18.4",
+            "license": "PostgreSQL",
+            "source": "https://www.postgresql.org/ftp/source/v18.4/"
+          },
+          {
+            "file": "libssl-3-x64.dll",
+            "library": "OpenSSL",
+            "version": "3.6.5",
+            "license": "Apache-2.0",
+            "source": "https://github.com/openssl/openssl/releases/tag/openssl-3.6.5"
+          },
+          {
+            "file": "libcrypto-3-x64.dll",
+            "library": "OpenSSL",
+            "version": "3.6.5",
+            "license": "Apache-2.0",
+            "source": "https://github.com/openssl/openssl/releases/tag/openssl-3.6.5"
+          }
+        ]
+      }
+    }
+  },
+  "runtime": {
+    "windows": [
+      {
+        "file": "libcrypto-3-x64.dll",
+        "library": "OpenSSL",
+        "version": "not recorded",
+        "license": "Apache-2.0"
+      },
+      {
+        "file": "libssl-3-x64.dll",
+        "library": "OpenSSL",
+        "version": "not recorded",
+        "license": "Apache-2.0"
+      },
+      {
+        "file": "libffi-8.dll",
+        "library": "libffi",
+        "version": "not recorded",
+        "license": "MIT"
+      },
+      {
+        "file": "libtommath.dll",
+        "library": "libtommath",
+        "version": "not recorded",
+        "license": "Unlicense"
+      },
+      {
+        "file": "sqlite3.dll",
+        "library": "SQLite",
+        "version": "not recorded",
+        "license": "blessing (public domain)"
+      },
+      {
+        "file": "tcl90.dll",
+        "library": "Tcl",
+        "version": "not recorded",
+        "license": "TCL"
+      },
+      {
+        "file": "tcl9tk90.dll",
+        "library": "Tk",
+        "version": "not recorded",
+        "license": "TCL"
+      },
+      {
+        "file": "zlib1.dll",
+        "library": "zlib",
+        "version": "not recorded",
+        "license": "Zlib"
+      },
+      {
+        "file": "vcruntime140.dll",
+        "library": "Microsoft Visual C++ runtime",
+        "version": "not recorded",
+        "license": "Microsoft redistributable (unmodified)"
+      },
+      {
+        "file": "vcruntime140_1.dll",
+        "library": "Microsoft Visual C++ runtime",
+        "version": "not recorded",
+        "license": "Microsoft redistributable (unmodified)"
+      }
+    ]
+  },
+  "reviewed_licenses": {
+    "cherrypy@18.10.0": "BSD-3-Clause",
+    "certifi@2026.10.23": "MPL-2.0",
+    "dulwich@1.2.21": "Apache-2.0",
+    "paramiko@5.1.0": "LGPL-2.1-only",
+    "psycopg@3.3.9": "LGPL-3.0-only",
+    "psycopg-binary@3.3.9": "LGPL-3.0-only"
+  },
+  "lgpl_sources": {
+    "keyutils": {
+      "file": "keyutils-1.5.8-3.el7.src.rpm",
+      "url": "https://vault.centos.org/7.9.2009/os/Source/SPackages/keyutils-1.5.8-3.el7.src.rpm",
+      "sha256": "eff16e16f707fd28436afe4cf7b7c2e34b9f827e7f6beacf3c6eecbf74e9f850"
+    },
+    "libxcrypt": {
+      "file": "libxcrypt-4.5.2.tar.xz",
+      "url": "https://github.com/besser82/libxcrypt/releases/download/v4.5.2/libxcrypt-4.5.2.tar.xz",
+      "sha256": "71513a31c01a428bccd5367a32fd95f115d6dac50fb5b60c779d5c7942aec071"
+    }
+  }
+}

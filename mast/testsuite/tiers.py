@@ -16,6 +16,7 @@ import pytest
 _TIERS = {
     "mast/testsuite/build": {
         "test_assemble": "component",
+        "test_bundle_inventory": "unit",
         "test_develop": "component",
         "test_python_dist": "unit",
         "test_scripts": {
