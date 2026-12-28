@@ -96,7 +96,7 @@
             "file": "libkeyutils.so.1.5",
             "library": "keyutils (keyutils-libs-1.5.8-3.el7)",
             "version": "1.5.8",
-            "license": "LGPL-2.1-or-later",
+            "license": "LGPL-2.0-or-later",
             "source": "release asset keyutils-1.5.8-3.el7.src.rpm",
             "lgpl": true,
             "check": {

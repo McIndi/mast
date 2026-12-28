@@ -45,7 +45,7 @@ The wheels of psycopg-binary carry copies of other projects' libraries. They are
 | `libcom_err-*.so.2.1` | libcom_err of e2fsprogs (CentOS 7) | MIT | CentOS 7 source package e2fsprogs |
 | `libldap-*.so.2.0.200`, `liblber-*.so.2.0.200` | OpenLDAP 2.6.16 | OpenLDAP Public License 2.8 | https://www.openldap.org/software/download/OpenLDAP/openldap-release/ |
 | `libsasl2-*.so.3.0.0` | Cyrus SASL 2.1.26 (CentOS 7) | BSD-style (CMU) | CentOS 7 source package cyrus-sasl |
-| `libkeyutils-*.so.1.5` | keyutils 1.5.8 (keyutils-libs-1.5.8-3.el7) | **LGPL-2.1-or-later** | keyutils-1.5.8-3.el7.src.rpm (see below) |
+| `libkeyutils-*.so.1.5` | keyutils 1.5.8 (keyutils-libs-1.5.8-3.el7) | **LGPL-2.0-or-later** | keyutils-1.5.8-3.el7.src.rpm (see below) |
 | `libcrypt-*.so.1` | libxcrypt 4.5.2 (inferred, see below) | **LGPL-2.1-or-later** | libxcrypt-4.5.2.tar.xz (see below) |
 
 Evidence for the two LGPL libraries, one line each:
@@ -82,10 +82,10 @@ These components are under the GNU Lesser General Public License (LGPL). Each is
 | paramiko 5.1.0 | LGPL-2.1-or-later | `licenses/LGPL-2.1.txt` |
 | psycopg 3.3.9 | LGPL-3.0-only | `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` |
 | psycopg-binary 3.3.9 | LGPL-3.0-only | `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` |
-| libkeyutils 1.5.8 (Linux installers) | LGPL-2.1-or-later | `licenses/LGPL-2.1.txt` |
+| libkeyutils 1.5.8 (Linux installers) | LGPL-2.0-or-later | `licenses/LGPL-2.1.txt` |
 | libcrypt, libxcrypt 4.5.2 (Linux installers) | LGPL-2.1-or-later | `licenses/LGPL-2.1.txt` |
 
-What the source files of each say: the 37 files of paramiko 5.1.0 that carry a licence header, and the libxcrypt 4.5.2 files, say "version 2.1 of the License, or (at your option) any later version". The keyutils 1.5.8 library files say "version 2 of the License, or (at your option) any later version". psycopg 3.3.9 declares LGPL-3.0-only in its metadata and has no "or later" header, so it stays LGPL-3.0-only. MAST uses paramiko, libkeyutils and libcrypt under LGPL-2.1, as the "or later" wording allows.
+What the source files of each say: the 37 files of paramiko 5.1.0 that carry a licence header, and the libxcrypt 4.5.2 files, say "version 2.1 of the License, or (at your option) any later version". The keyutils 1.5.8 library files say "version 2 of the License, or (at your option) any later version". psycopg 3.3.9 declares LGPL-3.0-only in its metadata and has no "or later" header, so it stays LGPL-3.0-only. MAST uses libkeyutils, paramiko and libcrypt under LGPL-2.1 (the text in `licenses/LGPL-2.1.txt`), as the "or later" wording allows.
 
 These are the only LGPL components that the review found. The inventory of each installer (`ZIPNAME_inventory.md`) lists every package with its licence.
 
