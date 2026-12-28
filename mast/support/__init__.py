@@ -135,11 +135,16 @@ _ALONE = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?"
                r"(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S),
 ]
-_URL_PASSWORD = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://[^:/@\s]*:)"
+_URL_PASSWORD = re.compile(r"([A-Za-z][A-Za-z0-9+.-]{0,31}://[^:/@\s]{0,256}:)"
                            r"[^@\s/]+(@)")
 # The content of a file sent to an appliance, a key or a backup
 _BLOB = re.compile(r"[A-Za-z0-9+/]{200,}={0,2}")
 REDACTED = "**REDACTED**"
+# The most redact() reads. A log tail is at most FILE_BYTES bytes (so at
+# most that many characters), and the other callers pass an error, a
+# command output or a transcript line: twice FILE_BYTES leaves room.
+MAX_REDACT_CHARS = 2 * FILE_BYTES
+_TRUNCATED = "\n**TRUNCATED**"
 
 
 def redact(text):
@@ -149,10 +154,14 @@ def redact(text):
     `text` with what looks like a secret replaced with `**REDACTED**`:
     a password, a token, a cookie or an authorization after its name,
     a token of MAST, the password of a URL, a private key, and a long
-    base64 blob (the content of a file).
+    base64 blob (the content of a file). A text of more than
+    `MAX_REDACT_CHARS` characters is cut there and ends with
+    `**TRUNCATED**`.
     """
     if not text:
         return text
+    if len(text) > MAX_REDACT_CHARS:
+        text = text[:MAX_REDACT_CHARS] + _TRUNCATED
     for pattern in _SECRETS:
         text = pattern.sub(lambda m: m.group(1) + REDACTED, text)
     for pattern in _ALONE:

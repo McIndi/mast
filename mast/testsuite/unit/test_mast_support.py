@@ -87,6 +87,22 @@ class TestRedact(unittest.TestCase):
                      '"secret": false'):
             self.assertEqual(support.redact(text), text)
 
+    def test_a_long_text_without_a_url_is_fast(self):
+        for text in ("a" * 200000, "a://" * 50000, "a://u:" * 50000):
+            start = time.monotonic()
+            support.redact(text)
+            self.assertLess(time.monotonic() - start, 1.0)
+
+    def test_the_password_of_a_url(self):
+        self.assertEqual(
+            support.redact("see https://ops:{}@dp1/x".format(PASSWORD)),
+            "see https://ops:**REDACTED**@dp1/x")
+
+    def test_a_text_over_the_cap_is_cut(self):
+        found = support.redact("a" * (support.MAX_REDACT_CHARS + 10))
+        self.assertTrue(found.endswith("**TRUNCATED**"))
+        self.assertLess(len(found), support.MAX_REDACT_CHARS + 50)
+
 
 class BundleCase(SqliteCase):
 
