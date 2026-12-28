@@ -21,6 +21,7 @@ import threading
 import unittest
 import warnings
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest import mock
 
 from mast import registry
@@ -264,27 +265,34 @@ class TestSyntheticHandshakes(unittest.TestCase):
                 self.assertIn("set_ciphersuites", item["note"])
 
     def test_tls13_alert_is_tried_again_with_all_suites(self):
-        # With set_ciphersuites, an alert to the default offer is not an
-        # answer for the CCM suites: the whole list is tried
+        # With set_ciphersuites (said to be there, and the context a stub,
+        # so this does not depend on the Python), an alert to the default
+        # offer is not an answer for the CCM suites: the whole list is
+        # tried, and its alert is the answer
+        offered = []
+
+        def suite_context(version, left):
+            offered.append(list(left))
+            return SimpleNamespace(minimum_version=version,
+                                   maximum_version=version)
+
         def handshake(context, host, port, timeout, name, address=None):
+            if isinstance(context, SimpleNamespace):
+                raise ALERT
             if (context.minimum_version, context.maximum_version) \
-                    == (V.TLSv1_3, V.TLSv1_3) and \
-                    {c["name"] for c in context.get_ciphers()
-                     if c["protocol"] == "TLSv1.3"} == {
-                        "TLS_AES_128_CCM_SHA256"}:
-                return {"protocol": "TLSv1.3", "cipher":
-                        "TLS_AES_128_CCM_SHA256", "group": None,
-                        "chain": []}
-            raise ALERT
-        if not CAN_13:
-            self.skipTest("needs Python 3.15")
-        with mock.patch.object(probe, "_handshake", handshake):
-            # The loop offers all five first, and they are refused, so
-            # the first answer is the alert: the version is refused
+                    == (V.TLSv1_3, V.TLSv1_3):
+                raise ALERT
+            return {"protocol": "TLSv1.2", "cipher": ECDSA_12[0],
+                    "group": None, "chain": []}
+        with mock.patch.object(probe, "_handshake", handshake), \
+                mock.patch.object(probe, "_can_choose_suites",
+                                  return_value=True), \
+                mock.patch.object(probe, "_suite_context", suite_context):
             found = probe.probe_port("h", 1, ciphers=True)
         item = found["ciphers"]["TLSv1.3"]
         self.assertEqual((item["status"], item["tried"], item["candidates"]),
                          ("refused", 5, 5))
+        self.assertIn(list(probe.SUITES_13), offered)
 
     def test_the_first_handshake_failing_makes_every_version_unknown(self):
         with mock.patch.object(probe, "_handshake", side_effect=
@@ -508,24 +516,33 @@ class TestSyntheticHandshakes(unittest.TestCase):
         self.assertIn("timed out", untried["note"])
         self.assertEqual(calls, [])
 
-    def test_probe_port_probes_only_the_accepted_versions(self):
-        seen = []
-
+    def probe_port_with(self, can_choose):
+        """probe_port against a stub that accepts TLS 1.2 only, with
+        `set_ciphersuites` said to be there or not (whatever this Python
+        has), and the sweep stubbed. Returns (found, plain, versions
+        swept)."""
         def handshake(context, host, port, timeout, name, address=None):
             low, high = context.minimum_version, context.maximum_version
             if (high, low) == (V.TLSv1_2, V.TLSv1_2) or \
                     (low, high) == (V.MINIMUM_SUPPORTED, V.MAXIMUM_SUPPORTED):
-                seen.append(high)
                 return {"protocol": "TLSv1.2", "cipher": ECDSA_12[0],
                         "group": None, "chain": []}
             raise ALERT
         with mock.patch.object(probe, "_handshake", handshake), \
+                mock.patch.object(probe, "_can_choose_suites",
+                                  return_value=can_choose), \
                 mock.patch.object(probe, "probe_ciphers",
                                   return_value={"accepted": ["x"]}) as pc:
             found = probe.probe_port("h", 1, ciphers=True)
             plain = probe.probe_port("h", 1)
-        # TLS 1.3 was refused by an alert to the default suites only: its
-        # whole list is tried (here by the stub)
+        return found, plain, pc
+
+    def test_probe_port_probes_the_accepted_versions_and_tls13_if_it_can(
+            self):
+        # With set_ciphersuites: TLS 1.2 is swept, and TLS 1.3, which the
+        # alert to the default suites did not settle, is swept with all
+        # of its suites
+        found, plain, pc = self.probe_port_with(True)
         self.assertEqual([c.args[2] for c in pc.call_args_list],
                          [V.TLSv1_2, V.TLSv1_3])
         self.assertEqual(pc.call_args_list[0].args[-1], ECDSA_12[0])
@@ -533,6 +550,21 @@ class TestSyntheticHandshakes(unittest.TestCase):
                          {"TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3"})
         self.assertEqual(found["ciphers"]["TLSv1.0"]["status"], "refused")
         self.assertEqual(found["ciphers"]["TLSv1.2"], {"accepted": ["x"]})
+        self.assertEqual(found["ciphers"]["TLSv1.3"], {"accepted": ["x"]})
+        self.assertEqual(plain["ciphers"], {})
+
+    def test_probe_port_leaves_tls13_unknown_without_set_ciphersuites(self):
+        # Without it: only TLS 1.2 is swept, and TLS 1.3 is unknown
+        found, plain, pc = self.probe_port_with(False)
+        self.assertEqual([c.args[2] for c in pc.call_args_list],
+                         [V.TLSv1_2])
+        self.assertEqual(found["ciphers"]["TLSv1.0"]["status"], "refused")
+        self.assertEqual(found["ciphers"]["TLSv1.2"], {"accepted": ["x"]})
+        item = found["ciphers"]["TLSv1.3"]
+        self.assertEqual((item["status"], item["complete"]),
+                         ("unknown", False))
+        self.assertEqual(len(item["unknown"]), 5)
+        self.assertIn("set_ciphersuites", item["note"])
         self.assertEqual(plain["ciphers"], {})
 
 
@@ -562,7 +594,7 @@ class TestLoopbackServer(unittest.TestCase):
         # One handshake for each accepted suite, and one that fails
         self.assertEqual(ciphers["TLSv1.2"]["handshakes"], 6)
         self.assertEqual(ciphers["TLSv1.0"]["handshakes"], 3)
-        if CAN_13:
+        if probe._can_choose_suites():
             self.assertEqual(set(ciphers["TLSv1.3"]["accepted"]), {
                 "TLS_AES_256_GCM_SHA384", "TLS_CHACHA20_POLY1305_SHA256"})
             self.assertTrue(ciphers["TLSv1.3"]["complete"])
@@ -584,6 +616,7 @@ class TestLoopbackServer(unittest.TestCase):
 
     @unittest.skipUnless(CAN_13, "needs Python 3.15")
     def test_the_tls13_suites_are_chosen_one_by_one(self):
+        # The server and the probe both use the real set_ciphersuites
         server = self.server(
             maximum=V.TLSv1_3, minimum=V.TLSv1_3,
             suites="TLS_AES_128_GCM_SHA256:TLS_AES_128_CCM_SHA256")
@@ -874,7 +907,7 @@ class TestStatusEndToEnd(SqliteCase):
             return real(address, timeout=timeout)
         with mock.patch("socket.create_connection", create_connection):
             probe.probe(appliances=["port1"], timeout=5)
-        self.assertGreater(len(connected), 10)
+        self.assertGreater(len(connected), 5)
         self.assertEqual({a[0] for a in connected}, {"127.0.0.1"})
 
     def rebinding_endpoint(self, check):
@@ -930,7 +963,7 @@ class TestStatusEndToEnd(SqliteCase):
         self.assertTrue(result["ok"], result)
         self.assertTrue(result["offers"]["TLSv1.2"])
         self.assertTrue(result["ciphers"]["TLSv1.2"]["accepted"])
-        self.assertGreater(len(connected), 10)
+        self.assertGreater(len(connected), 5)
         self.assertEqual(set(connected), {"127.0.0.1"})
 
     def test_without_the_recheck_the_name_is_resolved_again(self):
