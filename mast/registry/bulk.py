@@ -1,0 +1,156 @@
+# This file is part of McIndi's Automated Solutions Tool (MAST).
+#
+# SPDX-License-Identifier: BUSL-1.1
+# MAST is licensed under the Business Source License 1.1. The LICENSE
+# file of its distribution has the terms and the Additional Use Grant.
+#
+# Copyright 2015-2026, McIndi Solutions, All rights reserved.
+"""
+_module_: `mast.registry.bulk`
+
+Add many `endpoint` targets (TCP or TLS ports that belong to no plugin)
+in one step, from a text or CSV file of `host:port` lines
+(`mast targets add-endpoints`).
+
+A line is `host:port`, `[v6address]:port`, or `host,port` (a CSV with
+`host` and `port` as its first two columns, and a header row that says
+so). Empty lines and lines that start with `#` are skipped. Each target
+is named `host:port`.
+
+Every line is checked before one target is added, and a file with one
+bad line adds nothing: a name that is taken, a line twice, a host that
+is not a hostname or an address, a port out of range, and an address
+that `[probe] allow` of crypto.conf does not allow (a loopback,
+link-local, multicast or unspecified one: `mast.crypto.probe.check_endpoint`).
+The registry checks that last rule again when it adds each target, so
+this module widens nothing. The user needs `w` on every new target.
+"""
+import csv
+import io
+
+from mast import registry
+
+__all__ = ["parse", "check", "add_endpoints", "MAX_LINES", "BulkError"]
+
+# More than this is a mistake (a scan list, not a set of targets)
+MAX_LINES = 1000
+
+
+class BulkError(registry.RegistryError):
+    """The file has lines that cannot be added: the message names each
+    one, by its line number."""
+
+    def __init__(self, problems):
+        self.problems = problems
+        super().__init__("Nothing was added. {} line(s) cannot be "
+                         "added:\n{}".format(
+                             len(problems), "\n".join(
+                                 "  line {}: {}".format(n, why)
+                                 for n, why in problems)))
+
+
+def _split(line):
+    """`(host, port text)` of one line."""
+    if "," in line:
+        cells = next(csv.reader([line]))
+        host, port = cells[0].strip(), (cells[1].strip()
+                                        if len(cells) > 1 else "")
+        if not port:
+            host, _, port = host.rpartition(":")
+        return host, port
+    host, _, port = line.rpartition(":")
+    return host.strip(), port.strip()
+
+
+def parse(text):
+    """
+    _function_: `mast.registry.bulk.parse(text)`
+
+    `([(line number, host, port)], [(line number, why)])` of the text of
+    a file: the lines that are `host:port` (or `host,port`), and those
+    that are not. Does not look at the network.
+    """
+    found, problems = [], []
+    for number, raw in enumerate(io.StringIO(text), 1):
+        line = raw.strip().lstrip("\ufeff")
+        if not line or line.startswith("#"):
+            continue
+        host, port = _split(line)
+        host = host.strip("[]")
+        if not found and not problems and host.lower() == "host" \
+                and port.lower() == "port":
+            continue
+        if not registry.is_address(host):
+            problems.append((number, "{!r} is not a hostname or an IP "
+                                     "address".format(host)))
+        elif not port.isdigit() or not 0 < int(port) < 65536:
+            problems.append((number, "{!r} is not a port (1 to 65535)"
+                             .format(port)))
+        else:
+            found.append((number, host, int(port)))
+    if len(found) + len(problems) > MAX_LINES:
+        raise registry.InvalidValue(
+            "The file has more than {} lines.".format(MAX_LINES))
+    return found, problems
+
+
+def _name(host, port):
+    return "{}:{}".format("[{}]".format(host) if ":" in host else host, port)
+
+
+def check(entries, problems=(), networks=None):
+    """
+    _function_: `mast.registry.bulk.check(entries, problems=(),
+    networks=None)`
+
+    Check the `entries` of `parse` against the registry and
+    `mast.crypto.probe.check_endpoint`. Returns `[(name, host, port)]`,
+    or raises `BulkError` for all the `problems` of both steps.
+    """
+    from mast.crypto.probe import allowed_networks, check_endpoint
+    networks = allowed_networks() if networks is None else networks
+    problems = list(problems)
+    seen, good = {}, []
+    for number, host, port in entries:
+        name = _name(host, port)
+        if name in seen:
+            problems.append((number, "{} is on line {} too".format(
+                name, seen[name])))
+            continue
+        seen[name] = number
+        if registry.by_name(name) is not None:
+            problems.append((number, "the name {} is taken".format(name)))
+            continue
+        try:
+            check_endpoint(host, port, networks, unresolved_ok=True)
+        except ValueError as exc:
+            problems.append((number, str(exc)))
+            continue
+        good.append((name, host, port))
+    if problems:
+        raise BulkError(sorted(problems))
+    return good
+
+
+def add_endpoints(text, principal=None, dry_run=False, notes=""):
+    """
+    _function_: `mast.registry.bulk.add_endpoints(text, principal=None,
+    dry_run=False, notes="")`
+
+    Add an `endpoint` target for each `host:port` line of `text`, named
+    `host:port`, and return the names. Raises `BulkError` (nothing is
+    added) if a line is bad, or `mast.jobs.auth.Forbidden` if
+    `principal` has no `w` on a new target. With `dry_run`, only checks.
+    """
+    entries, problems = parse(text)
+    good = check(entries, problems)
+    if not good:
+        raise registry.InvalidValue("The file has no host:port line.")
+    if principal is not None:
+        from mast.registry import auth
+        auth.authorize_resources(principal,
+                                 new_targets=[name for name, _, _ in good])
+    if not dry_run:
+        for name, host, port in good:
+            registry.add(name, "endpoint", host, {"port": port}, notes=notes)
+    return [name for name, _, _ in good]

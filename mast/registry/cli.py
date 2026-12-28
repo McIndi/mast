@@ -23,6 +23,8 @@ of a target is checked (see `mast.trust`).
 * `permissions`: What one can do with a target, the rule of each thing,
 the groups that grant it and whether a user may
 (`mast.permissions.relevant`).
+* `add-endpoints`: add an endpoint target for each `host:port` line of a
+file.
 * `import`, `export`: The `hosts.conf`, `environments.conf` and
 `appliances.conf` of MAST 3.x.
 
@@ -203,6 +205,44 @@ def add(params: Add):
         registry.add, params.name, params.kind, params.address,
         _settings(params.set), params.notes,
         params.credential_type or None)))
+
+
+class AddEndpoints(Params):
+    file: str = Option(
+        short="f", help="A text or CSV file of host:port lines (or host,port "
+                        "with a host,port header), at most 1000. Empty "
+                        "lines and lines that start with # are skipped.")
+    notes: str = Option("", help="Notes for every target.")
+    dry_run: bool = Option(
+        False, short="d", help="Only check the file: add nothing.")
+
+
+@targets.command("add-endpoints", effect="change", id="add-endpoint-targets")
+def add_endpoints(params: AddEndpoints):
+    """Add an endpoint target (a TCP or TLS port) for each host:port line
+    of a file, named host:port. Every line is checked first, and a file
+    with one bad line adds nothing: the bad lines are listed with their
+    numbers. The rules of [probe] allow in crypto.conf apply as they do
+    to mast targets add: a loopback or link-local address is refused
+    unless it is allowed there."""
+    from mast.registry import bulk
+    from mast.jobs.auth import Forbidden
+    from mast.registry import auth
+    from mast.status import current_principal
+    try:
+        with open(params.file, encoding="utf-8-sig", newline="") as fin:
+            text = fin.read()
+    except (OSError, UnicodeError) as exc:
+        _fail("{} cannot be read: {}".format(params.file, exc))
+    try:
+        names = bulk.add_endpoints(text, current_principal(),
+                                   dry_run=params.dry_run, notes=params.notes)
+    except (Forbidden, auth.Unseen) as exc:
+        _fail(exc)
+    except registry.RegistryError as exc:
+        _fail(exc)
+    return Text("{} {} endpoint target(s).".format(
+        "Would add" if params.dry_run else "Added", len(names)))
 
 
 @targets.command("update", effect="change", id="update-target")
