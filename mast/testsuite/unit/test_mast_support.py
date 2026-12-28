@@ -98,10 +98,54 @@ class TestRedact(unittest.TestCase):
             support.redact("see https://ops:{}@dp1/x".format(PASSWORD)),
             "see https://ops:**REDACTED**@dp1/x")
 
-    def test_a_text_over_the_cap_is_cut(self):
-        found = support.redact("a" * (support.MAX_REDACT_CHARS + 10))
-        self.assertTrue(found.endswith("**TRUNCATED**"))
-        self.assertLess(len(found), support.MAX_REDACT_CHARS + 50)
+    def test_a_long_user_or_scheme_is_still_redacted(self):
+        for url in ("https://{}:{}@dp1/x".format("u" * 300, PASSWORD),
+                    "{}://ops:{}@dp1/x".format("s" * 40, PASSWORD),
+                    "{}://{}:{}@dp1/x".format("s" * 40, "u" * 300,
+                                              PASSWORD)):
+            found = support.redact("see " + url)
+            self.assertNotIn(PASSWORD, found)
+            self.assertIn(":**REDACTED**@dp1/x", found)
+        # What the pattern did not redact before stays
+        for text in ("https://dp1/x:y@z", "ftp://host:22/path",
+                     "https://ops:@dp1", "1://ops:p@dp1"):
+            self.assertEqual(support.redact(text), text, text)
+
+    def test_two_urls_and_a_scheme_after_a_failed_one(self):
+        self.assertEqual(
+            support.redact("a://u:p://x b://c:d@e f://g:h@i"),
+            "a://u:p://x b://c:**REDACTED**@e f://g:**REDACTED**@i")
+
+    def test_a_text_over_the_cap_is_cut_at_a_line(self):
+        cap = support.MAX_REDACT_CHARS
+        found = support.redact("a" * 10 + "\n" + "b" * cap)
+        self.assertEqual(found, "a" * 10 + support.TRUNCATED)
+        self.assertEqual(support.redact("a" * (cap + 10)),
+                         support.TRUNCATED)
+
+    def test_a_secret_at_the_cap_is_masked_and_the_marker_stays(self):
+        cap = support.MAX_REDACT_CHARS
+        for secret_line in (
+                "password=" + PASSWORD,
+                "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq\n"
+                "-----END PRIVATE KEY-----",
+                "https://ops:{}@dp1/x".format(PASSWORD),
+                "token {}".format(TOKEN),
+                "blob " + "QUJD" * 100):
+            for lead in (cap - 20, cap - 5, cap - 1, cap):
+                text = "x" * lead + "\n" + secret_line + "\n" + "y" * 50
+                found = support.redact(text)
+                self.assertTrue(found.endswith(support.TRUNCATED), lead)
+                for part in ("Hunter2", "MIIEvQ", "QUJDQUJD", "mast_7_x"):
+                    self.assertNotIn(part, found)
+        # A secret that fits is masked, then the rest is cut
+        text = "password=" + PASSWORD + "\n" + "x" * cap
+        found = support.redact(text)
+        self.assertEqual(found, "password=**REDACTED**" + support.TRUNCATED)
+        # An open private key at the end of what is read cannot swallow
+        # the marker
+        text = "k\n-----BEGIN PRIVATE KEY-----\n" + "M" * cap
+        self.assertTrue(support.redact(text).endswith(support.TRUNCATED))
 
 
 class BundleCase(SqliteCase):
