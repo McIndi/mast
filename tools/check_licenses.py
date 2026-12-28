@@ -95,7 +95,8 @@ ALLOWED = {_norm(x).casefold() for x in _SPDX + _LEGACY}
 # version). Value: the reason, including where the licence was checked and
 # what the licence requires of a closed build. A new version needs a new entry.
 REVIEWED_PACKAGES: dict[tuple[str, str], str] = {
-    # Grant's rulings of 2026-12-27 (PR 265). The licence texts are in
+    # Grant's rulings of 2026-12-27 (PR 265); paramiko and keyutils SPDX
+    # corrected 2026-12-28 (PR 267). The licence texts are in
     # licenses/, and THIRD_PARTY_NOTICES.md has the source links.
     ("cherrypy", "18.10.0"): (
         "Allowed as BSD-3-Clause. LICENSE.md at tag v18.10.0 is the BSD "
@@ -116,7 +117,7 @@ REVIEWED_PACKAGES: dict[tuple[str, str], str] = {
         "Source: https://pypi.org/project/dulwich/1.2.21/"
     ),
     ("paramiko", "5.1.0"): (
-        "Allowed. LGPL-2.1, a normal package from PyPI that a user can "
+        "Allowed. LGPL-2.1-or-later, a normal package from PyPI that a user can "
         "replace (docs: the install guide, 'Replacing a library'). "
         "Text: licenses/LGPL-2.1.txt. "
         "Source: https://pypi.org/project/paramiko/5.1.0/"
@@ -130,8 +131,8 @@ REVIEWED_PACKAGES: dict[tuple[str, str], str] = {
         "Allowed. LGPL-3.0-only, a normal package from PyPI that a user "
         "can replace (psycopg[c] with the system libpq). It bundles "
         "libraries, listed in THIRD_PARTY_NOTICES.md, among them two "
-        "LGPL-2.1-or-later libraries in the Linux wheel: libkeyutils and "
-        "libcrypt (libxcrypt). Texts: licenses/LGPL-3.0.txt and "
+        "LGPL libraries in the Linux wheel: libkeyutils (LGPL-2.0-or-later) "
+        "and libcrypt (libxcrypt, LGPL-2.1-or-later). Texts: licenses/LGPL-3.0.txt and "
         "licenses/LGPL-2.1.txt. Source of the package: "
         "https://github.com/psycopg/psycopg/tree/3.3.9 and "
         "https://pypi.org/project/psycopg-c/3.3.9/. Source of the two "

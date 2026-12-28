@@ -22,4 +22,6 @@ Say which version you use, what you did, and what happened. A short proof of con
 - We work with you on a coordinated disclosure. We publish the fix and the advisory together, and we credit you if you want.
 - We request a CVE through a GitHub security advisory.
 
+The security.txt of McIndi is at https://www.mcindi.com/.well-known/security.txt.
+
 If you cannot use GitHub, open a public issue that asks for a private channel. Give no details of the problem in it.

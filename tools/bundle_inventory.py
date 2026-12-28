@@ -46,7 +46,8 @@ import check_licenses  # noqa: E402
 DATA = ROOT / "sbom" / "bundled-libs.json"
 SPDX_IDS = {
     "MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "MPL-2.0",
-    "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "ISC", "Zlib",
+    "LGPL-2.0-or-later", "LGPL-2.1-only", "LGPL-2.1-or-later",
+    "LGPL-3.0-only", "ISC", "Zlib",
     "PSF-2.0", "BUSL-1.1", "Unlicense", "0BSD", "OLDAP-2.8", "TCL",
     "PostgreSQL", "GPL-3.0-only",
 }

@@ -39,4 +39,5 @@ def program(argv):
         print("  {} ({}) {}".format(name, manifest.title, manifest.version))
     print("\nCopyright 2015-2026 McIndi Solutions, LLC")
     print("Licensed under the Business Source License 1.1; see LICENSE.")
+    print("Third-party licenses: see THIRD_PARTY_NOTICES.md and the folder licenses/.")
     return 0
