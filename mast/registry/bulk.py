@@ -98,19 +98,48 @@ def _name(host, port):
     return "{}:{}".format("[{}]".format(host) if ":" in host else host, port)
 
 
-def check(entries, problems=(), networks=None):
+def _authorize(principal, names):
+    """`[(line, why)]` for each new target that `principal` may not add
+    (`mast.registry.auth.authorize_resources`, which says nothing of the
+    targets that exist)."""
+    if principal is None:
+        return []
+    from mast.jobs.auth import Denied
+    from mast.registry import auth
+    try:
+        auth.authorize_resources(principal,
+                                 new_targets=[n for _, n in names])
+        return []
+    except Denied:
+        pass
+    # One by one, to tie each refusal to its line
+    found = []
+    for number, name in names:
+        try:
+            auth.authorize_resources(principal, new_targets=[name])
+        except Denied:
+            found.append((number, "you may not add the target {}".format(
+                name)))
+    return found or [(names[0][0], "you may not add these targets")]
+
+
+def check(entries, problems=(), networks=None, principal=None):
     """
     _function_: `mast.registry.bulk.check(entries, problems=(),
-    networks=None)`
+    networks=None, principal=None)`
 
-    Check the `entries` of `parse` against the registry and
-    `mast.crypto.probe.check_endpoint`. Returns `[(name, host, port)]`,
-    or raises `BulkError` for all the `problems` of both steps.
+    Check the `entries` of `parse`, in this order: the file itself (a
+    line twice), then what `principal` may add (`w` on each new target:
+    a refusal comes before anything about the registry, so that the
+    answer does not tell a user what exists outside their scope), then
+    the names that are taken and `mast.crypto.probe.check_endpoint`.
+    Returns `[(name, host, port, line)]`, or raises `BulkError` for all
+    the `problems` of every step.
     """
     from mast.crypto.probe import allowed_networks, check_endpoint
     networks = allowed_networks() if networks is None else networks
     problems = list(problems)
-    seen, good = {}, []
+    seen, unique = {}, []
     for number, host, port in entries:
         name = _name(host, port)
         if name in seen:
@@ -118,6 +147,13 @@ def check(entries, problems=(), networks=None):
                 name, seen[name])))
             continue
         seen[name] = number
+        unique.append((number, host, port, name))
+    refused = _authorize(principal, [(n, name) for n, _, _, name in unique])
+    if refused:
+        # Nothing about the registry before the user may add
+        raise BulkError(sorted(problems + refused))
+    good = []
+    for number, host, port, name in unique:
         if registry.by_name(name) is not None:
             problems.append((number, "the name {} is taken".format(name)))
             continue
@@ -126,7 +162,7 @@ def check(entries, problems=(), networks=None):
         except ValueError as exc:
             problems.append((number, str(exc)))
             continue
-        good.append((name, host, port))
+        good.append((name, host, port, number))
     if problems:
         raise BulkError(sorted(problems))
     return good
@@ -138,19 +174,24 @@ def add_endpoints(text, principal=None, dry_run=False, notes=""):
     dry_run=False, notes="")`
 
     Add an `endpoint` target for each `host:port` line of `text`, named
-    `host:port`, and return the names. Raises `BulkError` (nothing is
-    added) if a line is bad, or `mast.jobs.auth.Forbidden` if
-    `principal` has no `w` on a new target. With `dry_run`, only checks.
+    `host:port`, and return the names. A dry run and a real run check
+    the same (`check`). The targets are added in one transaction
+    (`mast.registry.add_many`): all of them or none. Raises `BulkError`
+    (nothing is added) with a line number for each problem, also for one
+    that shows only when the targets are written.
     """
     entries, problems = parse(text)
-    good = check(entries, problems)
+    good = check(entries, problems, principal=principal)
     if not good:
         raise registry.InvalidValue("The file has no host:port line.")
-    if principal is not None:
-        from mast.registry import auth
-        auth.authorize_resources(principal,
-                                 new_targets=[name for name, _, _ in good])
     if not dry_run:
-        for name, host, port in good:
-            registry.add(name, "endpoint", host, {"port": port}, notes=notes)
-    return [name for name, _, _ in good]
+        lines = {name: number for name, _, _, number in good}
+        try:
+            registry.add_many([(name, "endpoint", host, {"port": port},
+                                notes) for name, host, port, _ in good])
+        except registry.RegistryError as exc:
+            # The name that failed leads the message
+            name = next((n for n in lines if str(exc).startswith(n)), None)
+            raise BulkError([(lines.get(name, good[0][3]), str(exc))]) \
+                from None
+    return [name for name, _, _, _ in good]

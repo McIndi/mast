@@ -121,19 +121,25 @@ def certificate_of(result):
     _function_: `mast.crypto.pqc_label.certificate_of(result)`
 
     `post-quantum (ML-DSA-65)`, `classical (RSA)` or `unknown`, for the
-    first certificate that the server sent.
+    first certificate that the server sent. It is post-quantum only if
+    the key and the signature both are; classical only if the key or
+    the signature is a classical one that is recognized (RSA, EC,
+    EdDSA). Metadata that is missing or not recognized is `unknown`,
+    never classical.
     """
     chain = (result or {}).get("chain") or ()
-    if not chain or not isinstance(chain[0], dict) or not _name_of(chain[0]):
+    if not chain or not isinstance(chain[0], dict):
         return UNKNOWN
     leaf = chain[0]
     key, sig = leaf.get("key_alg"), leaf.get("sig_alg")
     if is_pq_key(key) and is_pq_signature(sig):
         return "post-quantum ({})".format(key)
     # A post-quantum key under a classical signature (or the other way
-    # round) is named by its classical part
-    named = sig if is_pq_key(key) else key or sig
-    return "classical ({})".format(named)
+    # round) is classical, named by its classical part
+    for algorithm in (key, sig):
+        if algorithm and not _pq_name(algorithm) and _classical(algorithm):
+            return "classical ({})".format(algorithm)
+    return UNKNOWN
 
 
 def years():
@@ -148,17 +154,46 @@ def _dates(first, last):
     return "deprecated after {}, disallowed after {}".format(first, last)
 
 
+# What a handshake can show of the key exchange that was agreed: the
+# groups and the suites that NIST IR 8547 Table 4 dates (finite-field DH
+# and elliptic-curve DH). A name that is not in the lists matches
+# nothing: it is not guessed from its look.
+FFDHE_GROUPS = ("ffdhe2048", "ffdhe3072", "ffdhe4096", "ffdhe6144",
+                "ffdhe8192")
+ECDHE_GROUPS = ("x25519", "x448", "secp256r1", "secp384r1", "secp521r1",
+                "prime256v1", "p-256", "p-384", "p-521")
+
+
+def agreed_classical(result):
+    """`"FFDHE"`, `"ECDHE"` or None: the classical key exchange that the
+    handshake of a default client agreed, from its group (`ffdhe2048` to
+    `ffdhe8192`, or an elliptic curve of `ECDHE_GROUPS`) or, for TLS 1.2,
+    from its suite (`DHE-...` or `ECDHE-...`, OpenSSL or IANA name).
+    None for anything else, such as a hybrid group, no group, a
+    TLS 1.3 suite alone, or an `ffdhe` name that is not in the list: it
+    was not observed."""
+    result = result or {}
+    group = (result.get("group") or "").lower()
+    if group in FFDHE_GROUPS:
+        return "FFDHE"
+    if group in ECDHE_GROUPS:
+        return "ECDHE"
+    if group:
+        return None
+    cipher = (result.get("cipher") or "").upper().replace("_", "-")
+    parts = cipher.split("-")
+    if "ECDHE" in parts:
+        return "ECDHE"
+    if "DHE" in parts or "EDH" in parts:
+        return "FFDHE"
+    return None
+
+
 def finite_field(result):
-    """Whether the key exchange that the server and a default client
-    agreed is finite-field DH: the group is `ffdhe2048` to `ffdhe8192`,
-    or the cipher suite of TLS 1.2 is a DHE one (not ECDHE). Table 4 of
-    NIST IR 8547 gives it the dates of ECDH."""
-    group = ((result or {}).get("group") or "").lower()
-    cipher = ((result or {}).get("cipher") or "").upper().replace("_", "-")
-    if group.startswith("ffdhe"):
-        return True
-    return any(part in ("DHE", "EDH") for part in cipher.split("-")) \
-        and "ECDHE" not in cipher.split("-")
+    """Whether the agreed key exchange is finite-field DH
+    (`agreed_classical`). Table 4 of NIST IR 8547 gives it the dates of
+    ECDH."""
+    return agreed_classical(result) == "FFDHE"
 
 
 def transition_of(result, deprecated=2030, disallowed=2035):
@@ -168,18 +203,23 @@ def transition_of(result, deprecated=2030, disallowed=2035):
 
     The NIST IR 8547 dates of a probe result: `(key exchange, certificate
     key, certificate signature)`, each a text or "" if no date applies or
-    it is not known. Finite-field DH (`finite_field`) always has the dates. A port that accepts a hybrid or ML-KEM group has no
-    date for its key exchange, as it has a post-quantum component
-    (Table 5); a key or signature that is ML-DSA or SLH-DSA has none
-    either.
+    it is not known. Only what was observed is dated: a negotiated
+    FFDHE or ECDHE group or suite (`agreed_classical`) has the dates of
+    Table 4, and so has a port whose every group check was refused (a
+    measured capability). A capability that was not measured (the group
+    checks need Python 3.15) stays "". A port that accepts a hybrid or
+    ML-KEM group, and agreed no classical exchange, has no date, as it
+    has a post-quantum component (Table 5); a key or signature that is
+    ML-DSA or SLH-DSA has none either, and one that is not recognized
+    is "".
     """
     result = result or {}
     exchange = {CLASSICAL_ONLY: _dates(deprecated, disallowed),
                 HYBRID_KEX: "none (has ML-KEM; classical groups too)",
                 ML_KEM_ONLY: "none (ML-KEM)"}.get(key_exchange_of(result), "")
-    if finite_field(result):
-        # Finite-field DH was agreed: classical, with the dates of ECDH
-        # (Table 4), whatever else the port accepts or the checks showed
+    if agreed_classical(result):
+        # A classical exchange was agreed: Table 4, whatever else the
+        # port accepts or the checks showed
         exchange = _dates(deprecated, disallowed)
     chain = result.get("chain") or ()
     leaf = chain[0] if chain and isinstance(chain[0], dict) else {}

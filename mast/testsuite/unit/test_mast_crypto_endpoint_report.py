@@ -156,7 +156,7 @@ class TestDates(unittest.TestCase):
             self.assertEqual(pl.transition_of(found)[1], self.DATES)
 
     def test_post_quantum_has_none(self):
-        found = result("ML-DSA-65", sig="ML-DSA-65",
+        found = result("ML-DSA-65", sig="ML-DSA-65", group="X25519MLKEM768",
                        offers=offers(X25519MLKEM768=True))
         exchange, key, signature = pl.transition_of(found)
         self.assertTrue(exchange.startswith("none"))
@@ -177,10 +177,52 @@ class TestDates(unittest.TestCase):
                 with self.subTest(group=group, cipher=cipher, extra=bool(extra)):
                     found = result(group=group, cipher=cipher, **extra)
                     self.assertEqual(pl.transition_of(found)[0], self.DATES)
-        # ECDHE is not finite-field
-        self.assertEqual(pl.transition_of(result(
-            group="x25519", cipher="ECDHE-RSA-AES128-GCM-SHA256",
-            offers=offers(**{n: None for n in ALL[4:]})))[0], "")
+        # Observed ECDHE is dated the same, by group or by suite
+        old = {name: None for name in ALL[4:]}
+        for group, cipher in (("x25519", None), ("secp256r1", None),
+                              (None, "ECDHE-RSA-AES128-GCM-SHA256"),
+                              (None, "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256")):
+            found = result(group=group, cipher=cipher, offers=offers(**old))
+            self.assertEqual(pl.transition_of(found)[0], self.DATES,
+                             (group, cipher))
+        self.assertEqual(pl.agreed_classical(result(
+            group=None, cipher="ECDHE-RSA-AES128-GCM-SHA256")), "ECDHE")
+
+    def test_only_what_was_observed_is_dated(self):
+        old = {name: None for name in ALL[4:]}
+        # An ffdhe name that is not in the list matches nothing
+        for group in ("ffdhe1024", "ffdhe9999", "ffdhe", "ffdheX"):
+            found = result(group=group, cipher="TLS_AES_256_GCM_SHA384",
+                           offers=offers(**old))
+            self.assertIsNone(pl.agreed_classical(found), group)
+            self.assertEqual(pl.transition_of(found)[0], "", group)
+        # A hybrid group that was negotiated is not classical
+        found = result(group="X25519MLKEM768", offers=offers(**old))
+        self.assertIsNone(pl.agreed_classical(found))
+        self.assertEqual(pl.transition_of(found)[0], "")
+        # A TLS 1.3 suite with no group shows no exchange; the
+        # capability that was not measured stays unknown
+        found = result(group=None, cipher="TLS_AES_256_GCM_SHA384",
+                       offers=offers(**old))
+        self.assertEqual(pl.key_exchange_of(found), "unknown")
+        self.assertEqual(pl.transition_of(found)[0], "")
+
+    def test_certificate_metadata_that_is_missing_is_unknown(self):
+        for leaf in ({}, {"key_alg": None, "sig_alg": None},
+                     {"key_alg": "2.5.8.1.1", "sig_alg": "1.2.3.4"},
+                     {"key_alg": "Falcon-512", "sig_alg": ""},
+                     {"key_alg": "ML-DSA-65", "sig_alg": None},
+                     {"key_alg": "ML-DSA-65", "sig_alg": "1.2.3.4"}):
+            with self.subTest(leaf=leaf):
+                found = result(chain=[dict(leaf, sha256="ab" * 32)])
+                self.assertEqual(pl.certificate_of(found), "unknown")
+                # the key that is post-quantum has no date; the rest is blank
+                key = "none (ML-DSA-65)" if leaf.get(
+                    "key_alg") == "ML-DSA-65" else ""
+                self.assertEqual(pl.transition_of(found)[1:], (key, ""))
+        # one classical, recognized part is enough to be classical
+        found = result(chain=[{"key_alg": "RSA", "sig_alg": None}])
+        self.assertEqual(pl.certificate_of(found), "classical (RSA)")
 
     def test_a_classical_signature_over_a_post_quantum_key_is_classical(self):
         found = result("ML-DSA-65", sig="sha256WithRSAEncryption")
@@ -197,8 +239,10 @@ class TestDates(unittest.TestCase):
 
     def test_unknown_has_no_date(self):
         old = {name: None for name in ALL[4:]}
-        self.assertEqual(pl.transition_of(result(offers=offers(**old)))[0],
-                         "")
+        # not measured, and no classical exchange observed
+        self.assertEqual(pl.transition_of(result(
+            group=None, cipher="TLS_AES_256_GCM_SHA384",
+            offers=offers(**old)))[0], "")
         self.assertEqual(pl.transition_of(None), ("", "", ""))
 
     def test_the_years_are_those_of_the_settings(self):
@@ -496,14 +540,75 @@ class TestBulk(SqliteCase):
     def test_the_user_needs_w_on_every_new_target(self):
         from mast.jobs.auth import Denied
         principal = SimpleNamespace(system=False, acts_for="otto")
+
+        def authorize(who, new_targets=(), **rest):
+            if "10.0.0.2:443" in new_targets:
+                raise Denied("no")
         with mock.patch("mast.registry.auth.authorize_resources",
-                        side_effect=Denied("no")) as check:
-            with self.assertRaises(Denied):
+                        side_effect=authorize):
+            with self.assertRaises(bulk.BulkError) as caught:
                 bulk.add_endpoints("10.0.0.1:443\n10.0.0.2:443\n",
                                    principal)
-        self.assertEqual(check.call_args.kwargs["new_targets"],
-                         ["10.0.0.1:443", "10.0.0.2:443"])
+            # tied to its line; a dry run says the same
+            self.assertEqual([n for n, _ in caught.exception.problems], [2])
+            with self.assertRaises(bulk.BulkError) as dry:
+                bulk.add_endpoints("10.0.0.1:443\n10.0.0.2:443\n",
+                                   principal, dry_run=True)
+            self.assertEqual(dry.exception.problems,
+                             caught.exception.problems)
         self.assertEqual(registry.list_targets("endpoint"), [])
+
+    def test_authorization_comes_before_what_exists(self):
+        from mast.jobs.auth import Denied
+        registry.add("10.0.0.1:443", "endpoint", "10.0.0.1", {"port": 443})
+        principal = SimpleNamespace(system=False, acts_for="otto")
+        with mock.patch("mast.registry.auth.authorize_resources",
+                        side_effect=Denied("no")):
+            with self.assertRaises(bulk.BulkError) as caught:
+                bulk.add_endpoints("10.0.0.1:443\n10.0.0.2:443\n",
+                                   principal)
+        text = str(caught.exception)
+        self.assertNotIn("taken", text)
+        self.assertEqual([n for n, _ in caught.exception.problems], [1, 2])
+
+    def test_a_late_write_failure_rolls_back_the_batch(self):
+        real = registry._insert
+        calls = []
+
+        def failing(session, prepared):
+            calls.append(prepared[0])
+            if len(calls) == 40:
+                raise registry.NameTaken(
+                    "The name {} is taken.".format(prepared[0]))
+            return real(session, prepared)
+        with mock.patch("mast.registry._insert", side_effect=failing):
+            with self.assertRaises(bulk.BulkError) as caught:
+                bulk.add_endpoints(listing(50))
+        self.assertEqual(len(calls), 40)
+        self.assertEqual(len(caught.exception.problems), 1)
+        # tied to its line (two header lines, then 40th target: line 42)
+        self.assertEqual(caught.exception.problems[0][0], 42)
+        self.assertEqual(registry.list_targets("endpoint"), [])
+        # and nothing in the audit trail of the targets that were rolled back
+        self.assertEqual(len(bulk.add_endpoints(listing(50))), 50)
+
+    def test_a_bad_attribute_in_add_many_adds_nothing(self):
+        with self.assertRaises(registry.InvalidValue):
+            registry.add_many([
+                ("a:1", "endpoint", "10.0.0.1", {"port": 1}, ""),
+                ("b:2", "endpoint", "10.0.0.2", {"port": "x"}, "")])
+        self.assertEqual(registry.list_targets("endpoint"), [])
+
+    def test_dry_run_and_real_run_refuse_the_same(self):
+        text = listing(5) + "10.0.0.1:99999\n127.0.0.1:443\n"
+        with mock.patch("mast.crypto.probe.allowed_networks",
+                        return_value=[]):
+            errors = []
+            for dry in (True, False):
+                with self.assertRaises(bulk.BulkError) as caught:
+                    bulk.add_endpoints(text, dry_run=dry)
+                errors.append(caught.exception.problems)
+        self.assertEqual(errors[0], errors[1])
 
     def test_the_file_is_the_one_that_the_command_reads(self):
         from mast.registry import cli
