@@ -18,8 +18,16 @@ that it can negotiate (`crypto_tls.groups`), which its collector worked
 out (for DataPower, from the firmware, `KEMAlgs` and `Protocols`).
 `classical` stands for every classical group.
 * **Authentication** (the keys of the certificates) is not urgent: a
-signature cannot be forged after the fact. The dates of NIST IR 8547
-are in `crypto.conf`.
+signature cannot be forged after the fact.
+
+The dates are those of NIST IR 8547, "Transition to Post-Quantum
+Cryptography Standards" (final, October 2026), Tables 2 and 4 (pages 15
+to 17): every quantum-vulnerable digital signature algorithm (ECDSA,
+EdDSA, RSA) and key-establishment scheme (finite-field DH and MQV,
+elliptic-curve DH and MQV, RSA) is "Deprecated after 2030" and
+"Disallowed after 2035", and the text says that NIST "will deprecate all
+quantum-vulnerable cryptography after 2030 and disallow its use [...]
+after 2035". They are `deprecated_year` and `disallowed_year` in `crypto.conf`.
 
 A plugin adds the remediation of its product (`mast.crypto.rules.advice`).
 """
@@ -121,17 +129,13 @@ def pure_mlkem(view):
                             "peers that support the hybrid use it.")
 
 
-def strength(cert):
-    """The NIST IR 8547 group of a certificate's key: 112 (deprecated,
-    then disallowed), 128 (disallowed), or None (not RSA or EC)."""
+def quantum_vulnerable(cert):
+    """Whether the key of a certificate is one that NIST IR 8547 (Table
+    2) deprecates after 2030 and disallows after 2035: RSA, ECDSA or
+    EdDSA, of any size. ML-DSA, SLH-DSA and the other keys are not."""
     algorithm = (cert.key_alg or "").upper()
-    bits = cert.key_bits or 0
-    if algorithm == "RSA":
-        return 112 if bits < 3072 else 128
-    if algorithm in ("EC", "ECDSA", "ED25519", "ED448") or \
-            algorithm.startswith("EC"):
-        return 112 if bits and bits < 256 else 128
-    return None
+    return algorithm in ("RSA", "EC", "ECDSA", "ED25519", "ED448") or \
+        algorithm.startswith("EC")
 
 
 def _severity(view, year):
@@ -151,32 +155,31 @@ def _severity(view, year):
       "Certificate with a classical key", pack="pqc",
       needs=("certificate",))
 def classical_certificate(view):
-    """A certificate with an RSA or elliptic-curve key, by its NIST IR
-    8547 date: RSA under 3072 bits is deprecated after [pqc]
-    deprecated_year (2030), and every RSA and EC key is disallowed after
-    disallowed_year (2035). Info today; the severity rises as the year
-    comes nearer ([pqc] lead_years). A certificate that expires before
-    its date is info."""
+    """A certificate with an RSA, ECDSA or EdDSA key, by its NIST IR 8547
+    dates (final, October 2026, Table 2): deprecated after [pqc]
+    deprecated_year (2030), disallowed after disallowed_year (2035),
+    whatever the size of the key. Info today; the severity rises as the
+    year of deprecation comes nearer ([pqc] lead_years). A certificate
+    that expires before the end of that year is info."""
     deprecated = view.settings.get("pqc", "deprecated_year")
     disallowed = view.settings.get("pqc", "disallowed_year")
     for asset, cert in certificates(view):
-        found = strength(cert)
-        if found is None:
+        if not quantum_vulnerable(cert):
             continue
-        year = deprecated if found == 112 else disallowed
-        when = "deprecated" if found == 112 else "disallowed"
         not_after = cert.not_after
         if not_after is not None and not_after.tzinfo is None:
             not_after = not_after.replace(tzinfo=timezone.utc)
-        ends = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
+        ends = datetime(deprecated + 1, 1, 1, tzinfo=timezone.utc)
         expires_first = not_after is not None and not_after < ends
-        severity = "info" if expires_first else _severity(view, year)
+        severity = "info" if expires_first else _severity(view, deprecated)
         key = "{} {}".format(cert.key_alg, cert.key_bits or "").strip()
         yield Finding(
             asset=asset, severity=severity,
-            message="{} has an {} key, {} by NIST IR 8547 after {}{}.".format(
-                cert.subject or asset.name, key, when, year,
-                "; it expires before then" if expires_first else ""),
+            message="{} has an {} key, deprecated by NIST IR 8547 after {} "
+                    "and disallowed after {}{}.".format(
+                        cert.subject or asset.name, key, deprecated,
+                        disallowed,
+                        "; it expires before then" if expires_first else ""),
             remediation="Plan its replacement with a post-quantum "
                         "certificate (ML-DSA) when the peers and the target "
                         "support one for TLS.")

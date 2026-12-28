@@ -274,10 +274,9 @@ _DEFAULTS = {
     ("score", "medium"): 5,
     ("score", "low"): 1,
     ("score", "info"): 0,
-    # NIST IR 8547: RSA and elliptic-curve signatures of 112-bit
-    # security (RSA under 3072 bits) are deprecated after
-    # deprecated_year, and all of them are disallowed after
-    # disallowed_year. A finding grows in severity as the year comes
+    # NIST IR 8547 (final, October 2026, Tables 2 and 4): every
+    # quantum-vulnerable signature and key establishment is deprecated
+    # after deprecated_year and disallowed after disallowed_year. A finding grows in severity as the year comes
     # nearer: low within 2 * lead_years, medium within lead_years, high
     # after it.
     ("pqc", "deprecated_year"): 2030,
