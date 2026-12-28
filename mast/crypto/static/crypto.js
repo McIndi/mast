@@ -762,7 +762,8 @@ const CIPHER_VERSIONS = ["TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3"];
 const OLD_VERSIONS = ["TLSv1.0", "TLSv1.1"];
 
 function cipherStatus(item) {
-    // refused: only a TLS alert says it; unknown and partial are not refused
+    // refused: a TLS alert, or a reset or close (said in the status);
+    // unknown and partial are not refused
     if (item.status) return item.status;
     if (item.complete !== false) return "complete";
     return item.accepted.length ? "partial" : "unknown";
@@ -790,21 +791,22 @@ function cipherCell(row) {
             line.append(...item.accepted.map((name) => el("span", {
                 className: "badge me-1 " + (bad ? "text-bg-danger" : "text-bg-success")}, name)));
         }
-        // Unknown is not refused: a suite that could not be tried
-        if (item.unknown && item.unknown.length) {
+        // Unknown is not refused: a suite that could not be tried. A long
+        // list (a version that was not tried at all) is a count
+        if (item.unknown && item.unknown.length > 10) {
+            line.append(el("span", {className: "badge text-bg-secondary me-1", title: item.note || "not tried"},
+                           item.unknown.length + " suites ?"));
+        } else if (item.unknown && item.unknown.length) {
             line.append(...item.unknown.map((name) => el("span", {
                 className: "badge text-bg-secondary me-1", title: item.note || "not tried"}, name + " ?")));
         }
-        let text;
-        if (status === "refused") text = "refused (TLS alert)";
-        else if (status === "unknown") text = "not tried";
-        else if (status === "partial") text = "partial";
-        else text = item.accepted.length ? "" : "none";
-        if (status !== "complete" || !item.accepted.length) {
-            const tried = item.candidates ? " " + (item.candidates - (item.unknown || []).length) + " of " + item.candidates + " suites tried" : "";
-            line.append(el("span", {className: "text-body-secondary small", title: item.note || ""},
-                text + (status === "refused" || !tried ? "" : ":" + tried) + (item.note && status !== "complete" ? " · " + item.note : "")));
-        }
+        // The status, and how many of the candidates got an answer, in every state
+        const label = {complete: "complete", refused: "refused (TLS alert)", partial: "partial",
+                       unknown: "not tried"}[status] || status;
+        const tried = item.candidates
+            ? " · " + (item.candidates - (item.unknown || []).length) + " of " + item.candidates + " suites tried" : "";
+        line.append(el("span", {className: "text-body-secondary small", title: item.note || ""},
+            label + tried + (item.note && status !== "complete" ? " · " + item.note : "")));
         details.append(line);
     }
     return details;

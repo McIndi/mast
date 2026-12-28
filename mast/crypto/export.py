@@ -261,11 +261,11 @@ def cipher_status(found):
     _function_: `mast.crypto.export.cipher_status(found)`
 
     The status of the suites of one version in a probe result
-    (`mast.crypto.probe.probe_ciphers`): `complete`, `refused`,
-    `partial` or `unknown`. A result from before the status was kept
-    has none: from `complete` and `accepted`, and a version with no
-    suite that it accepted and no unknown one is `complete`, not
-    `refused`, because only an alert says refused.
+    (`mast.crypto.probe.probe_ciphers`): `complete`, `refused` (a TLS
+    alert), `refused (connection closed)` (a reset or a close),
+    `partial` or `unknown`. A result from before the status was kept has
+    none: it is `complete` if its `complete` is true (never `refused`:
+    nothing says why it has no suites), else `partial` or `unknown`.
     """
     if found.get("status"):
         return found["status"]
@@ -301,8 +301,9 @@ def cbom(snapshots, now=None):
     * a `protocol` for each port that the TLS probe reached, with what
     it negotiated, the cipher suites that it accepted on that version (in
     `cipherSuites`) and, for each version, `mast:ciphers-status.<version>`
-    (`complete`, `refused` by a TLS alert, `partial` or `unknown`, and
-    how many suites were tried), `mast:ciphers.<version>` (the suites
+    (`complete`, `refused` by a TLS alert, `refused (connection closed)` by a
+    reset or a close, `partial` or `unknown`, and how many suites were
+    tried), `mast:ciphers.<version>` (the suites
     accepted) and `mast:ciphers-unknown.<version>` (the suites that could
     not be tried: never counted as refused), the certificates it served and what it accepted;
     * the relations as `dependencies`;
@@ -587,6 +588,7 @@ def cbom(snapshots, now=None):
                 if not found:
                     continue
                 status = cipher_status(found)
+                # How many of the candidates got an answer, in every state
                 tested = (found.get("candidates") or 0) - len(
                     found.get("unknown") or ())
                 value = status
@@ -603,10 +605,14 @@ def cbom(snapshots, now=None):
                         "value": ", ".join(suites.iana_name(c)
                                            for c in found["accepted"])})
                 if found.get("unknown"):
+                    # A version that was not tried at all has every
+                    # candidate here: a count, the status has the rest
                     properties.append({
                         "name": "mast:ciphers-unknown." + version,
                         "value": ", ".join(suites.iana_name(c)
-                                           for c in found["unknown"])})
+                                           for c in found["unknown"])
+                        if len(found["unknown"]) <= 10 else
+                        "{} suites".format(len(found["unknown"]))})
             components.append({
                 "type": "cryptographic-asset", "bom-ref": ref,
                 "name": "{} (probed)".format(where),
