@@ -1172,6 +1172,7 @@ def probes():
             "cipher": result.get("cipher"), "group": result.get("group"),
             "offers": result.get("offers") or {},
             "notes": result.get("notes") or {},
+            "ciphers": result.get("ciphers") or {},
             "chain": result.get("chain") or [],
             "python": result.get("python")})
     rows.sort(key=lambda r: (r["appliance"], r["host"], r["port"]))

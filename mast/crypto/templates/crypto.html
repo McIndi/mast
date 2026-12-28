@@ -97,7 +97,7 @@
     {{ ui.table(["Rule", "Target", "Domain", "Objects", "Until", "Reason", "By", ""], body="data-exceptions", name="exceptions", empty="") }}
 {% endcall %}
 
-{% call ui.tab_panel("probe", help="The newest probe of each TLS port, as a peer would connect: the listeners of the newest inventory and the management ports. It logs in to nothing. Each row: the protocol and cipher that a peer gets, whether a hybrid post-quantum key exchange is accepted, whether old TLS (1.0, 1.1) is accepted, and the certificate shown.") %}
+{% call ui.tab_panel("probe", help="The newest probe of each TLS port, as a peer would connect: the listeners of the newest inventory and the management ports. It logs in to nothing. Each row: the protocol and cipher that a peer gets, whether a hybrid post-quantum key exchange is accepted, whether old TLS (1.0, 1.1) is accepted, and the certificate shown. Open the cipher suites of a row to see each suite that the port accepts on each TLS version; a version that could not be fully tried says so.") %}
     <div class="alert alert-info d-none" data-p-run>
         <div data-p-run-text></div>
         <div class="d-flex flex-wrap gap-2 mt-2 d-none" data-p-actions>
@@ -105,8 +105,8 @@
             <button class="btn btn-sm btn-outline-primary d-none" type="button" data-p-weekly>Probe every Sunday at 03:00</button>
         </div>
     </div>
-    <p class="small text-body-secondary">Each offer is one handshake: <span class="badge text-bg-success">accepted</span>, <span class="badge text-bg-light text-decoration-line-through">refused</span>, <span class="badge text-bg-danger">old TLS accepted</span>, <span class="badge text-bg-secondary">not tried ?</span> (hover for why).</p>
-    {{ ui.table(["Target", "Port", "What", "Negotiated", "Hybrid PQC", "Classical on TLS 1.3", "Old TLS", "Certificate", "Probed"], body="data-p-rows", name="probes", classes="mast-probe-table") }}
+    <p class="small text-body-secondary">Each offer is one handshake: <span class="badge text-bg-success">accepted</span>, <span class="badge text-bg-light text-decoration-line-through">refused</span>, <span class="badge text-bg-danger">old TLS accepted</span>, <span class="badge text-bg-secondary">not tried ?</span> (hover for why). The cipher suites are one handshake for each suite that a port accepts, and one more for each version that it accepts; a suite that could not be tried is listed as unknown, never as refused.</p>
+    {{ ui.table(["Target", "Port", "What", "Negotiated", "Hybrid PQC", "Classical on TLS 1.3", "Old TLS", "Cipher suites", "Certificate", "Probed"], body="data-p-rows", name="probes", classes="mast-probe-table") }}
 {% endcall %}
 
 {% call ui.tab_panel("history", help="The inventory snapshots of a target, newest first. Choose two (From and To) and compare them to see what was added, removed or changed between them, and which findings opened and closed.") %}
