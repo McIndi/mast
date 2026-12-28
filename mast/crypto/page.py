@@ -30,7 +30,7 @@ rules.
 * `GET|POST /api/v1/crypto/exceptions`, `DELETE
 /api/v1/crypto/exceptions/<id>`: the exceptions; adding or removing
 one needs `manage-exception` (an admin).
-* `GET /api/v1/crypto/export?format=cbom|xlsx|csv`: the newest
+* `GET /api/v1/crypto/export?format=cbom|xlsx|csv|endpoints-csv`: the newest
 snapshot that worked of each appliance as a download, as
 `mast crypto export` writes it.
 * `GET /api/v1/crypto/snapshots?appliance=NAME`: the snapshots of an
@@ -533,6 +533,7 @@ _DOWNLOAD_TYPES = {
     "cbom": "application/vnd.cyclonedx+json",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "csv": "text/csv",
+    "endpoints-csv": "text/csv",
 }
 
 
@@ -543,11 +544,12 @@ def download():
 
     The newest snapshot that worked of each appliance, as a file to
     download: `format` is `cbom` (CycloneDX 1.6 JSON, the default),
-    `xlsx` or `csv` (the certificates). See
+    `xlsx`, `csv` (the certificates) or `endpoints-csv` (one row for each
+    probed host:port, with its PQC fields). See
     `mast.crypto.export`. A snapshot has no secret, so the
     file has none.
 
-    Exposed at: `/api/v1/crypto/export?format=cbom|xlsx|csv` via GET
+    Exposed at: `/api/v1/crypto/export?format=cbom|xlsx|csv|endpoints-csv` via GET
     """
     from mast.crypto import export
     format = flask.request.args.get("format", "cbom")
@@ -1155,8 +1157,14 @@ def probes():
 
     Exposed at: `/api/v1/crypto/probes` via GET
     """
+    from mast.crypto.pqc_label import (
+        certificate_of, key_exchange_of, transition_of, years)
     from mast.crypto.probe import latest_results
     appliances = _names()
+    try:
+        dates = years()
+    except Exception:
+        dates = (2030, 2035)
     rows = []
     for item in latest_results():
         if item["target_id"] is not None and not _may_read(item["target_id"]):
@@ -1173,7 +1181,12 @@ def probes():
             "offers": result.get("offers") or {},
             "notes": result.get("notes") or {},
             "chain": result.get("chain") or [],
-            "python": result.get("python")})
+            "python": result.get("python"),
+            "pqc_key_exchange": key_exchange_of(result),
+            "pqc_certificate": certificate_of(result),
+            "ir8547": dict(zip(("key_exchange", "certificate_key",
+                                "certificate_signature"),
+                               transition_of(result, *dates)))})
     rows.sort(key=lambda r: (r["appliance"], r["host"], r["port"]))
     return flask.jsonify({
         "results": rows, "schedules": _schedules(PROBE_COMMAND),

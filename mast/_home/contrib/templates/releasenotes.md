@@ -299,6 +299,10 @@ back it up.
 plugins check` checks one, and `mast plugins package` makes a release of
 it. `mast.testing` is the test harness. See the [Plugin Author's
 Guide](./plugins.html).
+* **TLS endpoint report**: `mast crypto export -f endpoints-csv` and the xlsx sheet
+**TLS endpoints** have one row for each probed host:port, with its key exchange
+and certificate PQC fields and their NIST IR 8547 dates; `mast targets add-endpoints`
+adds up to 1000 endpoint targets from a file of host:port lines.
 
 ## Fixed
 

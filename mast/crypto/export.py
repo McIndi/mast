@@ -24,6 +24,9 @@ then one sheet each for the certificates, the keys, the identities and
 trust stores, the TLS profiles, the listeners, the files and the
 findings (`SHEETS`).
 * `csv`: the certificates.
+* `endpoints-csv`: one row for each probed `host:port`, with its two
+PQC fields and their NIST IR 8547 dates (`ENDPOINT_COLUMNS`). The xlsx has the same rows on the sheet
+`TLS endpoints`.
 
 Nothing secret is in a snapshot, so nothing secret is in an export.
 """
@@ -45,9 +48,11 @@ from mast.cli.widgets import OUT_FILE
 from mast.crypto.cli import section as cli
 
 __all__ = ["load", "cbom", "rows", "summary_rows", "render", "write_xlsx",
-           "write_csv", "export", "FORMATS", "SHEETS", "SUMMARY"]
+           "write_csv", "export", "FORMATS", "SHEETS", "SUMMARY",
+           "ENDPOINT_COLUMNS", "endpoint_row"]
 
-FORMATS = {"cbom": ".cdx.json", "xlsx": ".xlsx", "csv": ".csv"}
+FORMATS = {"cbom": ".cdx.json", "xlsx": ".xlsx", "csv": ".csv",
+           "endpoints-csv": ".endpoints.csv"}
 
 # The type of related crypto material of each role that is one
 _MATERIAL = {"private-key": "private-key", "secret-key": "secret-key",
@@ -287,6 +292,7 @@ def cbom(snapshots, now=None):
     missing.
     """
     from mast import __version__
+    from mast.crypto.pqc_label import certificate_of, key_exchange_of
     from mast.crypto.rules import RULES
     from mast.crypto import suites
     now = now or datetime.now(timezone.utc)
@@ -529,6 +535,8 @@ def cbom(snapshots, now=None):
                 {"name": "mast:connected",
                  "value": "true" if result.get("ok") else "false"}]
             for name, value in (
+                    ("pqcKeyExchange", key_exchange_of(result)),
+                    ("pqcCertificate", certificate_of(result)),
                     ("error", result.get("error")),
                     ("group", result.get("group")),
                     ("accepts", ", ".join(k for k, v in offers.items() if v)),
@@ -624,6 +632,63 @@ SHEETS = {
                  "Remediation", "Exception"),
 }
 
+# One row for each probed host:port (the newest probe of each, as `load`
+# reads it), on the sheet "TLS endpoints" and in the endpoints CSV
+ENDPOINT_COLUMNS = (
+    "Target", "Host", "Port", "Server name", "TLS 1.0", "TLS 1.1", "TLS 1.2",
+    "TLS 1.3", "Negotiated cipher", "Negotiated group", "Hybrid accepted",
+    "Accepted cipher suites", "Leaf key type", "Leaf key size",
+    "Leaf signature algorithm", "Key exchange (PQC)", "Certificate (PQC)",
+    "IR 8547 key exchange", "IR 8547 certificate key",
+    "IR 8547 certificate signature", "Probed at", "Python", "OpenSSL")
+SHEETS["TLS endpoints"] = ENDPOINT_COLUMNS
+_VERSIONS = ("TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3")
+
+
+def _years():
+    from mast.crypto.pqc_label import years
+    try:
+        return years()
+    except Exception:
+        return (2030, 2035)
+
+
+def _accepted(offers, name):
+    """yes, no, or "" (not tried)."""
+    return _yes(offers.get(name))
+
+
+def endpoint_row(target, probe, years=(2030, 2035)):
+    """The row of `ENDPOINT_COLUMNS` for one probe of `load`
+    (`probe.latest_results`) of the target `target`; `years` are those of
+    NIST IR 8547 (`mast.crypto.pqc_label.years`)."""
+    from mast.crypto.pqc_label import (
+        certificate_of, key_exchange_of, transition_of)
+    from mast.crypto.rules.pqc import HYBRID
+    result = probe.get("result") or {}
+    offers = result.get("offers") or {}
+    leaf = (result.get("chain") or [{}])[0]
+    hybrid = [offers.get(g) for g in HYBRID]
+    # yes if the server accepted one; "" if it accepted none and one
+    # could not be tried
+    hybrid_text = "yes" if any(v is True for v in hybrid) else \
+        "" if any(v is None for v in hybrid) else "no"
+    # What the collector of the accepted cipher suites keeps, if it ran
+    ciphers = result.get("accepted_ciphers")
+    ciphers = ", ".join(ciphers) if isinstance(ciphers, (list, tuple)) \
+        else (ciphers or "")
+    return [
+        target, probe["host"], probe["port"],
+        (result.get("target") or {}).get("server_name") or ""] \
+        + [_accepted(offers, v) for v in _VERSIONS] \
+        + [result.get("cipher") or "", result.get("group") or "",
+           hybrid_text, ciphers, leaf.get("key_alg") or "",
+           leaf.get("key_bits") or "", leaf.get("sig_alg") or "",
+           key_exchange_of(result), certificate_of(result)] \
+        + list(transition_of(result, *years)) \
+        + [_iso(probe.get("probed_at")) or "",
+           result.get("python") or "", result.get("openssl") or ""]
+
 
 def _text(values):
     return ", ".join(values or ())
@@ -636,6 +701,7 @@ def _yes(value):
 def rows(snapshots):
     """The rows of each sheet of `SHEETS`."""
     found = {name: [] for name in SHEETS}
+    dates = None
     for snap in snapshots:
         view = _Snapshot(snap)
         target = view.target
@@ -688,6 +754,10 @@ def rows(snapshots):
                     profile.name if profile else ""])
             elif asset.role == "file":
                 found["Files"].append([target, asset.scope, asset.name, used])
+        for probe in snap.get("probes", ()):
+            if dates is None:
+                dates = _years()
+            found["TLS endpoints"].append(endpoint_row(target, probe, dates))
         for item in snap.get("findings", ()):
             exception = item["exception"]
             found["Findings"].append([
@@ -779,6 +849,12 @@ def render(snapshots, format):
         writer.writerow(SHEETS["Certificates"])
         writer.writerows(rows(snapshots)["Certificates"])
         return out.getvalue().encode("utf-8")
+    if format == "endpoints-csv":
+        out = io.StringIO(newline="")
+        writer = csv.writer(out)
+        writer.writerow(ENDPOINT_COLUMNS)
+        writer.writerows(rows(snapshots)["TLS endpoints"])
+        return out.getvalue().encode("utf-8")
     raise ValueError("format is one of {}".format(", ".join(FORMATS)))
 
 
@@ -791,7 +867,8 @@ class Export(Params):
         help="Only the newest snapshots of these targets.")
     format: str = Option(
         "cbom", short="f",
-        help="cbom (CycloneDX 1.6 JSON), xlsx or csv (the certificates)")
+        help="cbom (CycloneDX 1.6 JSON), xlsx, csv (the certificates) or "
+             "endpoints-csv (one row for each probed host:port)")
     out_file: str | None = Option(
         None, short="o", widget=OUT_FILE,
         help="The file to write. The default is in tmp/, with the "
@@ -810,7 +887,7 @@ class Export(Params):
              id="crypto-export", group="inventory", exclusive=False)
 def export(params: Export):
     """Write the crypto inventory to a file: a CycloneDX 1.6 CBOM (JSON),
-a spreadsheet, or the certificates as CSV. Without --snapshot, the
+a spreadsheet, the certificates as CSV, or the probed endpoints as CSV. Without --snapshot, the
 newest snapshot of each target (or of the targets given)."""
     from mast.crypto.posture import _principal, readable_targets
     snapshots = load(params.snapshot, params.appliances,

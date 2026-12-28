@@ -812,6 +812,20 @@ the one of `--snapshot ID`) to a file:
     ./mast crypto export -f cbom      # CycloneDX 1.6 JSON
     ./mast crypto export -f xlsx      # a summary, then a sheet each: certificates, keys, ...
     ./mast crypto export -f csv -a prod-dp1   # the certificates only
+    ./mast crypto export -f endpoints-csv     # one row for each probed host:port
+
+The sheet **TLS endpoints** of the xlsx, and the CSV of `-f endpoints-csv`,
+have one row for each host:port that the TLS probe read: the TLS versions
+that it accepts (1.0 to 1.3, one column each), the cipher and group that
+a default client negotiates, whether it accepts a hybrid group, the
+accepted cipher suites (blank until a probe records them), the key and
+signature of its first certificate, **Key exchange (PQC)** (`hybrid`,
+`ML-KEM only`, `classical only`, or `unknown` when the group checks need
+Python 3.15 and it is older), **Certificate (PQC)** (`classical (RSA)` or
+`post-quantum (ML-DSA-65)`), the NIST IR 8547 dates of each (Tables 2 and
+4 of the final: "Deprecated after 2030", "Disallowed after 2035" for every
+classical key exchange, key and signature), when it was probed and the
+Python and OpenSSL that probed it.
 
 The first sheet of the xlsx, **Summary**, has a row for each snapshot:
 its target, when it was read, whether it is complete (and the problems
@@ -968,7 +982,7 @@ that uses it refuses connections. From 11.0.0.2 it is allowed, and TLS
 | `datapower.pqc-firmware` | medium, low | Firmware that cannot choose its PQC groups. |
 | `core.pqc-pure-mlkem` | info | `MLKEM768` (or another ML-KEM) without a hybrid group. |
 | `datapower.pqc-probe-mismatch` | medium | A port where the probe saw other groups than the configuration predicts. The probe is the truth. |
-| `core.pqc-classical-certificate` | info, rising | A certificate with an RSA or EC key, by its NIST IR 8547 date: RSA under 3072 bits is deprecated after 2030, and every RSA and EC key is disallowed after 2035. The severity rises as the year comes nearer (`[pqc]` in `crypto.conf`). |
+| `core.pqc-classical-certificate` | info, rising | A certificate with an RSA or EC key, by its NIST IR 8547 dates (final, Table 2): every RSA, EC and EdDSA key, of any size, is deprecated after 2030 and disallowed after 2035. The severity rises as 2030 comes nearer (`[pqc]` in `crypto.conf`). |
 | `datapower.pqc-legacy-profile` | medium | An SSL proxy profile: its crypto profiles cannot use PQC. |
 
 The `cnsa` pack (CNSA 2.0: ML-KEM-1024 and ML-DSA-87, for the systems
@@ -1333,6 +1347,14 @@ that failed, with the reason. The group checks need Python 3.15.
     :::bash
     ./mast crypto inventory -a web-tls      # no credential
     ./mast crypto collect-endpoint -a web-tls
+
+`mast targets add-endpoints -f hosts.txt` adds an endpoint target for
+each `host:port` line of a text or CSV file (up to 1000; `host,port` with
+a header works too; `#` starts a comment), each named `host:port`. It checks
+every line first and adds nothing if one is bad. The rules of `[probe]
+allow` in `crypto.conf` apply as they do to `mast targets add`: a
+loopback, link-local, multicast or unspecified address is refused unless
+`allow` names it. `-d` only checks the file.
 
 On the Crypto page, **Run the inventory** offers an endpoint **Read it
 (needs no credential)**. Run every day, the endpoints that you chose

@@ -79,6 +79,7 @@ _TIERS = {
         "test_mast_cron_schedules": "unit",
         "test_mast_crypto_certificate_properties": "unit",
         "test_mast_crypto_endpoint": "component",
+        "test_mast_crypto_endpoint_report": "component",
         "test_mast_crypto_listening": "unit",
         "test_mast_crypto_probe": "component",
         "test_mast_crypto_records": "component",
