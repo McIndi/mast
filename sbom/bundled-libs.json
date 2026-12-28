@@ -293,7 +293,7 @@
     "cherrypy@18.10.0": "BSD-3-Clause",
     "certifi@2026.10.23": "MPL-2.0",
     "dulwich@1.2.21": "Apache-2.0",
-    "paramiko@5.1.0": "LGPL-2.1-only",
+    "paramiko@5.1.0": "LGPL-2.1-or-later",
     "psycopg@3.3.9": "LGPL-3.0-only",
     "psycopg-binary@3.3.9": "LGPL-3.0-only"
   },

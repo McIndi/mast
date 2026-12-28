@@ -124,7 +124,7 @@ with `-R McIndi/mast3`.
 
 ## Replacing a library
 
-Parts of MAST are under the LGPL: paramiko (LGPL-2.1), psycopg and
+Parts of MAST are under the LGPL: paramiko (LGPL-2.1-or-later), psycopg and
 psycopg-binary (LGPL-3.0-only), and, in the Linux installers, libkeyutils
 and libcrypt (LGPL-2.1-or-later). You have these rights to them whatever
 licence you hold for MAST (the Business Source License of the `LICENSE`
@@ -138,6 +138,10 @@ only.
   modifications (the same sections).
 * You may get the complete source of each library (`THIRD_PARTY_NOTICES.md`
   has the links and the written offer).
+
+The LGPL gives you the rights in each library. McIndi gives you the right
+to reverse engineer MAST for that debugging, because the LGPL requires it,
+whatever MAST licence you hold.
 
 The installers keep psycopg, psycopg-binary and paramiko (the LGPL parts)
 as separate files that you can replace. `THIRD_PARTY_NOTICES.md` at the

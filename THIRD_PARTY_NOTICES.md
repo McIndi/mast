@@ -15,7 +15,7 @@ Grant ruled on each of these on 2026-12-27. The entries are in `REVIEWED_PACKAGE
 | CherryPy | 18.10.0 | BSD-3-Clause | `licenses/BSD-3-Clause-CherryPy.txt` | [cherrypy-18.10.0.tar.gz](https://files.pythonhosted.org/packages/93/e8/2f7ef142d1962d08a8885c4c9942212abecad6a80ccdd1620fd1f5c993fd/cherrypy-18.10.0.tar.gz) |
 | certifi | 2026.10.23 | MPL-2.0 | `licenses/MPL-2.0.txt` | [certifi-2026.10.23.tar.gz](https://files.pythonhosted.org/packages/fd/11/b524cbd9bbdaca58608e4cf4053fd463417549e1959fa8d3aa18319f9555/certifi-2026.10.23.tar.gz) |
 | dulwich | 1.2.21 | Apache-2.0 (our choice, see below) | `licenses/Apache-2.0.txt` | [dulwich-1.2.21.tar.gz](https://files.pythonhosted.org/packages/01/d1/01adf1db003374db4c2a70f7bae757ddfc39a33d9fb5ab765522b4d339e6/dulwich-1.2.21.tar.gz) |
-| paramiko | 5.1.0 | LGPL-2.1 | `licenses/LGPL-2.1.txt` | [paramiko-5.1.0.tar.gz](https://files.pythonhosted.org/packages/76/cb/b1fde76618d84b1acf54d3d03d2b833ba5878afd12b9899346cc080f209d/paramiko-5.1.0.tar.gz) |
+| paramiko | 5.1.0 | LGPL-2.1-or-later | `licenses/LGPL-2.1.txt` | [paramiko-5.1.0.tar.gz](https://files.pythonhosted.org/packages/76/cb/b1fde76618d84b1acf54d3d03d2b833ba5878afd12b9899346cc080f209d/paramiko-5.1.0.tar.gz) |
 | psycopg | 3.3.9 | LGPL-3.0-only | `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` | [psycopg-3.3.9.tar.gz](https://files.pythonhosted.org/packages/b4/74/ff710399dfa9fe9b546c2f5a05ea2f9b9d1dc2145c0b59e53a3fa2013679/psycopg-3.3.9.tar.gz) |
 | psycopg-binary | 3.3.9 | LGPL-3.0-only, with the libraries below | `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` | [psycopg_c-3.3.9.tar.gz](https://files.pythonhosted.org/packages/bc/2b/09dece13af82681cad81a70d21da76ecf37bc280a15693a3fe966751649f/psycopg_c-3.3.9.tar.gz), and [the tag 3.3.9](https://github.com/psycopg/psycopg/tree/3.3.9) |
 
@@ -79,11 +79,13 @@ These components are under the GNU Lesser General Public License (LGPL). Each is
 
 | Component | Licence | Text |
 |---|---|---|
-| paramiko 5.1.0 | LGPL-2.1 | `licenses/LGPL-2.1.txt` |
+| paramiko 5.1.0 | LGPL-2.1-or-later | `licenses/LGPL-2.1.txt` |
 | psycopg 3.3.9 | LGPL-3.0-only | `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` |
 | psycopg-binary 3.3.9 | LGPL-3.0-only | `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` |
 | libkeyutils 1.5.8 (Linux installers) | LGPL-2.1-or-later | `licenses/LGPL-2.1.txt` |
 | libcrypt, libxcrypt 4.5.2 (Linux installers) | LGPL-2.1-or-later | `licenses/LGPL-2.1.txt` |
+
+What the source files of each say: the 37 files of paramiko 5.1.0 that carry a licence header, and the libxcrypt 4.5.2 files, say "version 2.1 of the License, or (at your option) any later version". The keyutils 1.5.8 library files say "version 2 of the License, or (at your option) any later version". psycopg 3.3.9 declares LGPL-3.0-only in its metadata and has no "or later" header, so it stays LGPL-3.0-only. MAST uses paramiko, libkeyutils and libcrypt under LGPL-2.1, as the "or later" wording allows.
 
 These are the only LGPL components that the review found. The inventory of each installer (`ZIPNAME_inventory.md`) lists every package with its licence.
 
@@ -95,7 +97,7 @@ The LICENSE file of MAST covers MAST only. It does not cover these components. Y
 - You may get the complete source of each component. The links above and the files attached to each release give it. The written offer below (LGPL-2.1 section 6c) covers the two Linux libraries and the others.
 - LGPL-2.1 section 6 and LGPL-3.0 section 4a require MAST to tell you that these components are in MAST and are under the LGPL, and to give you their licence texts. This section and the folder `licenses/` do that.
 
-These rights come from the LGPL, not from the MAST licence. Ask us if anything is unclear: security@mcindi.com.
+The LGPL gives you the rights in each component. McIndi gives you the right to reverse engineer MAST for that debugging, because the LGPL requires it, whatever MAST licence you hold. Ask us if anything is unclear: security@mcindi.com.
 
 ## LGPL parts: how to replace them, and where the source is
 

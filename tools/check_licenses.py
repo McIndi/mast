@@ -116,7 +116,7 @@ REVIEWED_PACKAGES: dict[tuple[str, str], str] = {
         "Source: https://pypi.org/project/dulwich/1.2.21/"
     ),
     ("paramiko", "5.1.0"): (
-        "Allowed. LGPL-2.1, a normal package from PyPI that a user can "
+        "Allowed. LGPL-2.1-or-later, a normal package from PyPI that a user can "
         "replace (docs: the install guide, 'Replacing a library'). "
         "Text: licenses/LGPL-2.1.txt. "
         "Source: https://pypi.org/project/paramiko/5.1.0/"
