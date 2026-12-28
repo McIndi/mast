@@ -13,7 +13,7 @@
 
 # python:3.15-slim, pinned by digest (Dependabot proposes new ones; see
 # README.md)
-FROM docker.io/library/python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS build
+FROM docker.io/library/python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS build
 ARG PLUGINS=all
 RUN pip install --no-cache-dir uv==0.13.9
 WORKDIR /src
@@ -35,7 +35,7 @@ RUN case "$PLUGINS" in \
        --format requirements-txt --output-file /wheels/requirements.txt
 
 # python:3.15-slim, pinned by digest, as above
-FROM docker.io/library/python:3.15-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
+FROM docker.io/library/python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 # Apply Debian's fix for CVE-2026-150246 until the base image includes it.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends --only-upgrade login.defs passwd \
