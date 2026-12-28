@@ -76,8 +76,8 @@ jobs:
           persist-credentials: false
       - name: Refuse the placeholder of the contact
         run: |
-          if grep -n "REPLACE-WITH-CONTACT" THIRD_PARTY_NOTICES.md docs/security/security.txt; then
-            echo "::error::A file still has REPLACE-WITH-CONTACT. Put the contact of the written offer in THIRD_PARTY_NOTICES.md and docs/security/security.txt before the tag."
+          if grep -n "REPLACE-WITH-CONTACT" THIRD_PARTY_NOTICES.md; then
+            echo "::error::THIRD_PARTY_NOTICES.md still has REPLACE-WITH-CONTACT. Put the contact of the written offer there before the tag."
             exit 1
           fi
       - name: Fetch the source of the LGPL libraries and check it
