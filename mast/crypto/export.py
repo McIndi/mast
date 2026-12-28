@@ -36,6 +36,7 @@ import json
 import os
 import re
 import uuid
+from types import SimpleNamespace
 from datetime import datetime, timezone
 
 from pydantic import model_validator
@@ -51,6 +52,8 @@ __all__ = ["load", "cbom", "rows", "summary_rows", "render", "write_xlsx",
            "write_csv", "export", "FORMATS", "SHEETS", "SUMMARY",
            "ENDPOINT_COLUMNS", "endpoint_row"]
 
+# The name of the probes of a host:port that is no target
+NO_TARGET = "(no target)"
 FORMATS = {"cbom": ".cdx.json", "xlsx": ".xlsx", "csv": ".csv",
            "endpoints-csv": ".endpoints.csv"}
 
@@ -156,12 +159,42 @@ def load(snapshot=None, targets=(), readable=None):
                     .order_by(CryptoRelation.id))),
             })
     probes = {}
-    for result in latest_results({s["snapshot"].target_id for s in found}):
+    have = {s["snapshot"].target_id for s in found}
+    # The probes of targets without a snapshot that worked (an endpoint
+    # that was probed and never read, or a host:port that is no target)
+    # are in the export too, on a stand-in with no snapshot id
+    only = snapshot is None
+    asked = None
+    if targets:
+        asked = {t.id for t in (registry.by_name(n) for n in targets) if t}
+    for result in latest_results(None if only and not targets
+                                 else have | (asked or set())):
+        if result["target_id"] not in have and not only:
+            continue
+        if result["target_id"] not in have and (
+                (asked is not None and result["target_id"] not in asked)
+                or (readable is not None and result["target_id"] is not None
+                    and result["target_id"] not in readable)):
+            continue
         probes.setdefault(result["target_id"], []).append(result)
+    if only:
+        for target_id in sorted(probes, key=lambda i: (i is not None, i or 0)):
+            if target_id in have:
+                continue
+            found.append({
+                "snapshot": SimpleNamespace(
+                    id=None, target_id=target_id, collected_at=None,
+                    completeness="probe only", problems=[], facts={},
+                    firmware="",
+                    collector="", kind=None),
+                "target": names.get(target_id, NO_TARGET) if target_id is not None
+                else NO_TARGET, "kind": None, "assets": {}, "certificates": {}, "keys": {}, "tls": {},
+                "endpoints": {}, "relations": [], "probe_only": True})
     from mast.crypto.listening import networks_of
     networks = networks_of({s["snapshot"].target_id for s in found})
     for snap in found:
-        snap["findings"] = findings_of([snap["snapshot"].id])
+        snap["findings"] = [] if snap.get("probe_only") else \
+            findings_of([snap["snapshot"].id])
         snap["probes"] = probes.get(snap["snapshot"].target_id, [])
         snap["network"] = networks.get(snap["snapshot"].target_id)
     return found
@@ -292,8 +325,10 @@ def cbom(snapshots, now=None):
     missing.
     """
     from mast import __version__
-    from mast.crypto.pqc_label import certificate_of, key_exchange_of
+    from mast.crypto.pqc_label import (
+        certificate_of, key_exchange_of, transition_of)
     from mast.crypto.rules import RULES
+    dates = _years()
     from mast.crypto import suites
     now = now or datetime.now(timezone.utc)
     components, dependencies, algorithms, certificates = [], {}, {}, {}
@@ -396,7 +431,8 @@ def cbom(snapshots, now=None):
             "version": snapshot.firmware or "",
             "properties": [p for p in (
                 {"name": "mast:kind", "value": snap["kind"] or ""},
-                {"name": "mast:snapshot", "value": str(snapshot.id)},
+                {"name": "mast:snapshot",
+                 "value": "" if snapshot.id is None else str(snapshot.id)},
                 {"name": "mast:collectedAt",
                  "value": _iso(snapshot.collected_at) or ""},
                 {"name": "mast:completeness",
@@ -534,9 +570,17 @@ def cbom(snapshots, now=None):
                 {"name": "mast:probedAt", "value": _iso(probe["probed_at"])},
                 {"name": "mast:connected",
                  "value": "true" if result.get("ok") else "false"}]
+            ir_exchange, ir_key, ir_signature = transition_of(result, *dates)
+            inventory, cipher_text = cipher_inventory(result.get("ciphers"))
             for name, value in (
                     ("pqcKeyExchange", key_exchange_of(result)),
                     ("pqcCertificate", certificate_of(result)),
+                    # "unknown": not observed, or not measured
+                    ("ir8547KeyExchange", ir_exchange or "unknown"),
+                    ("ir8547CertificateKey", ir_key or "unknown"),
+                    ("ir8547CertificateSignature", ir_signature or "unknown"),
+                    ("cipherInventory", inventory),
+                    ("acceptedCipherSuites", cipher_text),
                     ("error", result.get("error")),
                     ("group", result.get("group")),
                     ("accepts", ", ".join(k for k, v in offers.items() if v)),
@@ -600,7 +644,8 @@ def cbom(snapshots, now=None):
             "tools": {"components": [{"type": "application", "name": "MAST",
                                       "version": __version__}]},
             "properties": [{"name": "mast:snapshots", "value": ", ".join(
-                str(s["snapshot"].id) for s in snapshots)}]},
+                str(s["snapshot"].id) for s in snapshots
+                if s["snapshot"].id is not None)}]},
         "components": components
         + sorted(public_keys.values(), key=lambda k: k["bom-ref"])
         + sorted(algorithms.values(), key=lambda a: a["bom-ref"]),
@@ -637,7 +682,7 @@ SHEETS = {
 ENDPOINT_COLUMNS = (
     "Target", "Host", "Port", "Server name", "TLS 1.0", "TLS 1.1", "TLS 1.2",
     "TLS 1.3", "Negotiated cipher", "Negotiated group", "Hybrid accepted",
-    "Accepted cipher suites", "Leaf key type", "Leaf key size",
+    "Accepted cipher suites", "Cipher inventory", "Leaf key type", "Leaf key size",
     "Leaf signature algorithm", "Key exchange (PQC)", "Certificate (PQC)",
     "IR 8547 key exchange", "IR 8547 certificate key",
     "IR 8547 certificate signature", "Probed at", "Python", "OpenSSL")
@@ -648,34 +693,60 @@ _VERSIONS = ("TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3")
 _CIPHER_VERSIONS = ("TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3")
 
 
-def _cipher_text(ciphers):
-    """The accepted cipher suites of a probe result's `ciphers`
-    (`{offer: {accepted, unknown, complete, note, handshakes}}`), grouped
-    by version: `TLSv1.2: A, B; TLSv1.3: C`. A version whose list is
-    incomplete, or has unknown suites, says so (`INCOMPLETE`, with the
-    count of unknown suites), so that a partial list is not read as the
-    full one. A version that was refused has no entry. Blank if the
-    result has no `ciphers`."""
+CIPHERS_MISSING = "missing"
+CIPHERS_PARTIAL = "partial"
+CIPHERS_COMPLETE = "complete"
+CIPHERS_EMPTY = "complete-empty"
+
+
+def cipher_inventory(ciphers):
+    """
+    _function_: `mast.crypto.export.cipher_inventory(ciphers)`
+
+    `(state, text)` of the `ciphers` of a probe result
+    (`{offer: {accepted, unknown, complete, note, handshakes}}`).
+
+    `state` is one of four: `missing` (the result has no `ciphers`: no
+    probe has recorded them), `partial` (a version could not be tried,
+    or has unknown suites, or is not there: the list is not the full
+    one), `complete` (every version was checked, and some accepted a
+    suite) or `complete-empty` (every version was checked, and none
+    accepted a suite). `text` has the suites grouped by version
+    (`TLSv1.2: A, B; TLSv1.3: C`), with `[INCOMPLETE ...]` after a
+    version that is partial; `none (complete)` for `complete-empty`;
+    blank for `missing`. A version that was refused has no entry.
+    """
     if not isinstance(ciphers, dict) or not ciphers:
-        return ""
-    parts = []
+        return CIPHERS_MISSING, ""
+    parts, partial, any_accepted = [], False, False
     for version in _CIPHER_VERSIONS + tuple(
             v for v in ciphers if v not in _CIPHER_VERSIONS):
         entry = ciphers.get(version)
         if not isinstance(entry, dict):
+            # a version that was not recorded: the list is not the full one
+            partial = partial or version in _CIPHER_VERSIONS
+            if version in _CIPHER_VERSIONS:
+                parts.append("{}: [INCOMPLETE - not recorded]".format(
+                    version))
             continue
         accepted = list(entry.get("accepted") or ())
         unknown = list(entry.get("unknown") or ())
-        partial = entry.get("complete") is False or unknown
-        if not accepted and not partial:
+        incomplete = entry.get("complete") is not True or bool(unknown)
+        any_accepted = any_accepted or bool(accepted)
+        partial = partial or incomplete
+        if not accepted and not incomplete:
             continue
         text = ", ".join(accepted) if accepted else "none found"
-        if partial:
+        if incomplete:
             text += " [INCOMPLETE{}{}]".format(
                 ": {} unknown".format(len(unknown)) if unknown else "",
                 " - " + str(entry["note"]) if entry.get("note") else "")
         parts.append("{}: {}".format(version, text))
-    return "; ".join(parts)
+    if partial:
+        return CIPHERS_PARTIAL, "; ".join(parts)
+    if not any_accepted:
+        return CIPHERS_EMPTY, "none (complete)"
+    return CIPHERS_COMPLETE, "; ".join(parts)
 
 
 def _years():
@@ -706,13 +777,13 @@ def endpoint_row(target, probe, years=(2030, 2035)):
     # could not be tried
     hybrid_text = "yes" if any(v is True for v in hybrid) else \
         "" if any(v is None for v in hybrid) else "no"
-    ciphers = _cipher_text(result.get("ciphers"))
+    inventory, ciphers = cipher_inventory(result.get("ciphers"))
     return [
         target, probe["host"], probe["port"],
         (result.get("target") or {}).get("server_name") or ""] \
         + [_accepted(offers, v) for v in _VERSIONS] \
         + [result.get("cipher") or "", result.get("group") or "",
-           hybrid_text, ciphers, leaf.get("key_alg") or "",
+           hybrid_text, ciphers, inventory, leaf.get("key_alg") or "",
            leaf.get("key_bits") or "", leaf.get("sig_alg") or "",
            key_exchange_of(result), certificate_of(result)] \
         + list(transition_of(result, *years)) \
@@ -938,5 +1009,6 @@ newest snapshot of each target (or of the targets given)."""
         fout.write(render(snapshots, params.format))
     say("Wrote {}".format(path))
     return Table(("Target", "Snapshot", "Collected", "File"),
-                 [[s["target"], str(s["snapshot"].id),
-                   _iso(s["snapshot"].collected_at), path] for s in snapshots])
+                 [[s["target"], "" if s["snapshot"].id is None
+                    else str(s["snapshot"].id),
+                   _iso(s["snapshot"].collected_at) or "", path] for s in snapshots])

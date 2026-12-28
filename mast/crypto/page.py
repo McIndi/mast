@@ -1157,6 +1157,7 @@ def probes():
 
     Exposed at: `/api/v1/crypto/probes` via GET
     """
+    from mast.crypto.export import cipher_inventory
     from mast.crypto.pqc_label import (
         certificate_of, key_exchange_of, transition_of, years)
     from mast.crypto.probe import latest_results
@@ -1171,6 +1172,8 @@ def probes():
             continue
         appliance = appliances.get(item["target_id"])
         result = item["result"]
+        # missing, partial, complete or complete-empty
+        inventory = cipher_inventory(result.get("ciphers"))
         rows.append({
             "appliance": appliance.name if appliance else "",
             "host": item["host"], "port": item["port"],
@@ -1182,6 +1185,8 @@ def probes():
             "notes": result.get("notes") or {},
             "chain": result.get("chain") or [],
             "python": result.get("python"),
+            "cipher_inventory": inventory[0],
+            "accepted_ciphers": inventory[1],
             "pqc_key_exchange": key_exchange_of(result),
             "pqc_certificate": certificate_of(result),
             "ir8547": dict(zip(("key_exchange", "certificate_key",

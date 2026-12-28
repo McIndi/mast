@@ -770,9 +770,17 @@ function pqcCell(row) {
     const title = "NIST IR 8547. Key exchange: " + (dates.key_exchange || "no date known") +
         ". Certificate key: " + (dates.certificate_key || "no date known") +
         ". Certificate signature: " + (dates.certificate_signature || "no date known") + ".";
+    // Three states of the cipher suites that the server accepts: not recorded, partial, and complete (with some, or none)
+    const state = row.cipher_inventory || "missing";
+    const stateText = {
+        "missing": "cipher suites: not recorded", "partial": "cipher suites: partial list",
+        "complete": "cipher suites: complete", "complete-empty": "cipher suites: complete, none accepted"}[state] || state;
+    const suites = el("div", {className: "small " + (state === "partial" ? "text-warning-emphasis" : "text-body-secondary"),
+                              title: row.accepted_ciphers || ""}, stateText);
     return el("span", {title: title},
         el("span", {className: "badge me-1 " + (KEX_BADGE[kex] || "text-bg-secondary")}, kex),
-        el("span", {className: "badge " + (cert.startsWith("post-quantum") ? "text-bg-success" : "text-bg-light")}, cert));
+        el("span", {className: "badge " + (cert.startsWith("post-quantum") ? "text-bg-success" : "text-bg-light")}, cert),
+        suites);
 }
 
 function targetText(target) {

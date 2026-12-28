@@ -304,7 +304,8 @@ class TestReport(unittest.TestCase):
 
     COLUMNS = ["Target", "Host", "Port", "Server name", "TLS 1.0", "TLS 1.1",
                "TLS 1.2", "TLS 1.3", "Negotiated cipher", "Negotiated group",
-               "Hybrid accepted", "Accepted cipher suites", "Leaf key type",
+               "Hybrid accepted", "Accepted cipher suites", "Cipher inventory",
+               "Leaf key type",
                "Leaf key size", "Leaf signature algorithm",
                "Key exchange (PQC)", "Certificate (PQC)",
                "IR 8547 key exchange", "IR 8547 certificate key",
@@ -416,7 +417,7 @@ class TestReport(unittest.TestCase):
         sheet = book["TLS endpoints"]
         self.assertEqual([c.value for c in sheet[1]], self.COLUMNS)
         self.assertEqual(sheet.max_row, 2)
-        self.assertEqual(sheet.cell(2, 16).value, "classical only")
+        self.assertEqual(sheet.cell(2, self.COLUMNS.index("Key exchange (PQC)") + 1).value, "classical only")
         # The summary counts its rows
         summary = book["Summary"]
         header = [c.value for c in summary[1]]
@@ -432,6 +433,153 @@ class TestReport(unittest.TestCase):
         values = {p["name"]: p["value"] for p in components[0]["properties"]}
         self.assertEqual(values["mast:pqcKeyExchange"], "hybrid")
         self.assertEqual(values["mast:pqcCertificate"], "classical (RSA)")
+
+
+def entry(accepted=(), unknown=(), complete=True, note=""):
+    return {"accepted": list(accepted), "unknown": list(unknown),
+            "complete": complete, "note": note, "handshakes": 1}
+
+
+class TestCipherStates(unittest.TestCase):
+    """Missing, partial, complete-empty (and complete) are four states,
+    in the CSV, the CBOM and the API."""
+
+    def test_the_states(self):
+        states = export.cipher_inventory
+        self.assertEqual(states(None), ("missing", ""))
+        self.assertEqual(states({}), ("missing", ""))
+        refused = {v: entry() for v in
+                   ("TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3")}
+        self.assertEqual(states(refused), ("complete-empty",
+                                           "none (complete)"))
+        some = dict(refused, **{"TLSv1.3": entry(["TLS_AES_128_GCM_SHA256"])})
+        self.assertEqual(states(some), ("complete",
+                                        "TLSv1.3: TLS_AES_128_GCM_SHA256"))
+        partial = dict(some, **{"TLSv1.2": entry(
+            [], complete=False, note="timed out")})
+        state, text = states(partial)
+        self.assertEqual(state, "partial")
+        self.assertIn("TLSv1.2: none found [INCOMPLETE - timed out]", text)
+        unknown = dict(refused, **{"TLSv1.3": entry(unknown=["A", "B"])})
+        self.assertEqual(states(unknown)[0], "partial")
+        # a version that is not there is not a complete list
+        self.assertEqual(states({"TLSv1.2": entry()})[0], "partial")
+
+    def test_the_three_states_in_every_output(self):
+        refused = {v: entry() for v in
+                   ("TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3")}
+        partial = dict(refused, **{"TLSv1.2": entry(complete=False)})
+        results = [result(), result(ciphers=refused),
+                   result(ciphers=partial)]
+        snaps = [snapshot([one("10.0.0.{}".format(i + 1), 443, r)
+                           for i, r in enumerate(results)])]
+        found = export.rows(snaps)["TLS endpoints"]
+        column = TestReport.COLUMNS.index("Cipher inventory")
+        self.assertEqual([r[column] for r in found],
+                         ["missing", "complete-empty", "partial"])
+        text = list(csv.reader(io.StringIO(export.render(
+            snaps, "endpoints-csv").decode())))
+        self.assertEqual([r[column] for r in text[1:]],
+                         ["missing", "complete-empty", "partial"])
+        components = {c["name"]: {p["name"]: p["value"]
+                                  for p in c["properties"]}
+                      for c in export.cbom(snaps)["components"]
+                      if c["name"].endswith("(probed)")}
+        self.assertEqual(
+            [components["10.0.0.{}:443 (probed)".format(i)][
+                "mast:cipherInventory"] for i in (1, 2, 3)],
+            ["missing", "complete-empty", "partial"])
+        self.assertNotIn("mast:acceptedCipherSuites",
+                         components["10.0.0.1:443 (probed)"])
+        self.assertEqual(components["10.0.0.2:443 (probed)"][
+            "mast:acceptedCipherSuites"], "none (complete)")
+
+    def test_the_cbom_has_the_dates(self):
+        document = export.cbom([snapshot([one("10.0.0.1", 443, result())])])
+        props = {p["name"]: p["value"] for c in document["components"]
+                 if c["name"].endswith("(probed)")
+                 for p in c["properties"]}
+        dates = "deprecated after 2030, disallowed after 2035"
+        self.assertEqual(
+            (props["mast:ir8547KeyExchange"],
+             props["mast:ir8547CertificateKey"],
+             props["mast:ir8547CertificateSignature"]),
+            (dates, dates, dates))
+        # what is not observed is "unknown", not left out
+        old = {name: None for name in ALL[4:]}
+        document = export.cbom([snapshot([one("10.0.0.1", 443, result(
+            group=None, cipher="TLS_AES_256_GCM_SHA384", chain=[],
+            offers=offers(**old)))])])
+        props = {p["name"]: p["value"] for c in document["components"]
+                 if c["name"].endswith("(probed)")
+                 for p in c["properties"]}
+        self.assertEqual(props["mast:ir8547KeyExchange"], "unknown")
+        self.assertEqual(props["mast:ir8547CertificateKey"], "unknown")
+
+
+class TestProbeOnly(SqliteCase):
+    """Probes of a target with no inventory snapshot, and of a host:port
+    that is no target, are in the export."""
+
+    def test_they_are_exported(self):
+        from mast.crypto.probe import save
+        known = registry.add("edge:443", "endpoint", "10.0.0.5",
+                             {"port": 443})
+        now = datetime.datetime(2026, 12, 2, tzinfo=datetime.timezone.utc)
+        save(known.id, None, "10.0.0.5", 443, result(), now)
+        save(None, None, "10.0.0.9", 8443, result(), now)
+        snaps = export.load()
+        self.assertEqual(sorted(s["target"] for s in snaps),
+                         ["(no target)", "edge:443"])
+        self.assertTrue(all(s["snapshot"].id is None for s in snaps))
+        found = export.rows(snaps)["TLS endpoints"]
+        self.assertEqual(sorted((r[0], r[1]) for r in found),
+                         [("(no target)", "10.0.0.9"),
+                          ("edge:443", "10.0.0.5")])
+        # every format takes them
+        for format in ("endpoints-csv", "xlsx", "cbom", "csv"):
+            self.assertTrue(export.render(snaps, format), format)
+        summary = export.summary_rows(snaps)
+        self.assertEqual({row[4] for row in summary}, {"probe only"})
+        # one target, or a snapshot that was asked for, narrows it
+        self.assertEqual([s["target"] for s in export.load(
+            targets=["edge:443"])], ["edge:443"])
+        # a user who may read no target sees the host:port only
+        self.assertEqual([s["target"] for s in export.load(readable=set())],
+                         ["(no target)"])
+
+    def test_the_api_has_the_states(self):
+        from mast.crypto.probe import save
+        from mast.testsuite.unit.web_helpers import PASSWORD
+        known = registry.add("edge:443", "endpoint", "10.0.0.5",
+                             {"port": 443})
+        refused = {v: entry() for v in
+                   ("TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3")}
+        now = datetime.datetime(2026, 12, 2, tzinfo=datetime.timezone.utc)
+        save(known.id, None, "10.0.0.5", 443, result(ciphers=refused), now)
+        save(known.id, None, "10.0.0.5", 444, result(), now)
+        # the app that WebCase makes, on the database of this case
+        from mast.auth import users
+        from mast.testsuite.unit.web_helpers import (
+            as_role, create_app, fast_hashes, server_conf)
+        fast_hashes(self)
+        users.add("admin", PASSWORD, as_role("admin"))
+        users.set_password("admin", PASSWORD)
+        client = create_app(server_conf()).test_client()
+        client.get("/login")
+        with client.session_transaction() as session:
+            token = session["csrf"]
+        client.post("/login", data={"username": "admin",
+                                    "password": PASSWORD,
+                                    "csrf_token": token, "next": "/"})
+        rows = client.get("/api/v1/crypto/probes").get_json()["results"]
+        by_port = {r["port"]: r for r in rows}
+        self.assertEqual(by_port[443]["cipher_inventory"], "complete-empty")
+        self.assertEqual(by_port[444]["cipher_inventory"], "missing")
+        self.assertEqual(by_port[443]["accepted_ciphers"], "none (complete)")
+        self.assertEqual(by_port[444]["accepted_ciphers"], "")
+        self.assertEqual(by_port[443]["ir8547"]["key_exchange"],
+                         "deprecated after 2030, disallowed after 2035")
 
 
 def listing(count=500):
@@ -621,6 +769,60 @@ class TestBulk(SqliteCase):
             out = cli.add_endpoints(params)
         self.assertIn("500", out.text())
         self.assertEqual(len(registry.list_targets("endpoint")), 500)
+
+
+class TestPermissions(SqliteCase):
+    """The two layers of mast/core/add-endpoint-targets: the command
+    (`x`, who may run it) and the registry (`w` on each new target)."""
+
+    def test_the_command_is_in_the_parity_map(self):
+        from mast.jobs import registry as commands
+        from mast.web import catalog, parity
+        found = [c for c in commands.commands()
+                 if commands.command_id(c) == "core.add-endpoint-targets"]
+        self.assertEqual(len(found), 1)
+        places = [catalog.offered(found[0]),
+                  "core.add-endpoint-targets" in parity.PAGES,
+                  "core.add-endpoint-targets" in parity.CLI_ONLY]
+        self.assertEqual(sum(places), 1, places)
+        self.assertTrue(parity.CLI_ONLY["core.add-endpoint-targets"])
+
+    def test_the_command_layer(self):
+        from mast import permissions
+        from mast.auth import users
+        from mast.testsuite.unit.test_mast_auth import as_role, fast_hashes
+        fast_hashes(self)
+        for role in ("admin", "operator", "viewer"):
+            users.add(role, "a-Long-Pass-1234", as_role(role))
+        path = "mast/core/add-endpoint-targets"
+        add_target = "mast/core/add-target"
+        for role in ("admin", "operator", "viewer"):
+            self.assertEqual(
+                permissions.decide(role, "x", path).allowed,
+                permissions.decide(role, "x", add_target).allowed, role)
+        self.assertTrue(permissions.decide("admin", "x", path).allowed)
+        self.assertFalse(permissions.decide("viewer", "x", path).allowed)
+
+    def test_the_registry_layer(self):
+        from mast import permissions
+        from mast.auth import users
+        from mast.jobs.auth import Denied, Principal
+        from mast.testsuite.unit.test_mast_auth import fast_hashes
+        fast_hashes(self)
+        permissions.add_set("mine", [
+            {"path": "mast/core/add-endpoint-targets", "allow": ["x"]},
+            {"path": "mast/targets/10.0.0.1:443", "allow": ["w"]}])
+        permissions.add_group("mine", sets=["mine"])
+        users.add("tess", "a-Long-Pass-1234", ["mine"], temporary=False)
+        who = Principal("tess")
+        # w on one of the two new targets: the batch is refused, and the
+        # refusal is tied to the line of the other
+        with self.assertRaises(bulk.BulkError) as caught:
+            bulk.add_endpoints("10.0.0.1:443\n10.0.0.2:443\n", who)
+        self.assertEqual([n for n, _ in caught.exception.problems], [2])
+        self.assertEqual(registry.list_targets("endpoint"), [])
+        self.assertEqual(bulk.add_endpoints("10.0.0.1:443\n", who),
+                         ["10.0.0.1:443"])
 
 
 def _certificate(directory):
