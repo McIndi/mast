@@ -280,6 +280,13 @@ class TestMastSsh(WebCase):
         self.secret = "Syn-Typed-Secret-8"
         records = self.capture()
         shown = []
+        self.asked = []
+        self.prompt = "syn-prompt-7#"
+
+        def ask(prompt):
+            self.asked.append(prompt)
+            raise SystemExit
+
         params = mock.Mock(domain="default", input_file=input_file,
                            timeout=5)
         with mock.patch.object(interactive, "initialize_appliances",
@@ -288,10 +295,11 @@ class TestMastSsh(WebCase):
                                   return_value=self.secret), \
                 mock.patch.object(
                     interactive, "issue_command",
-                    return_value=["echo " + self.secret + "\nxi52# "]), \
+                    return_value=["echo " + self.secret + "\n"
+                                  + self.prompt + " "]), \
                 mock.patch.object(interactive, "display_output",
                                   side_effect=shown.append), \
-                mock.patch("builtins.input", side_effect=SystemExit):
+                mock.patch("builtins.input", side_effect=ask):
             with self.assertRaises(SystemExit):
                 interactive._main(params, mock.Mock(), recorder)
         return "".join(shown), records
@@ -300,6 +308,12 @@ class TestMastSsh(WebCase):
         import logging
         self.assertNotIn(self.secret, shown)
         self.assertIn("characters", shown)
+        # The prompt that the appliance sent after the secret is not
+        # shown, logged or given to the next input
+        self.assertNotIn("syn-prompt-7", shown)
+        self.assertNotIn("syn-prompt-7", "\n".join(
+            r.getMessage() for r in records))
+        self.assertEqual(self.asked, ["[appliance]> "])
         self.assertTrue(any("Found output" in r.getMessage()
                             for r in records))
         for level in (logging.DEBUG, logging.INFO, logging.WARNING):
@@ -319,11 +333,60 @@ class TestMastSsh(WebCase):
         recorder = mock.Mock()
         shown, records = self.run_session(path, recorder)
         self.check_the_secret_is_nowhere(shown, records)
-        # The prompt after the response is still shown
-        self.assertIn("xi52#", shown)
+        self.assertIn("[appliance]> ", shown)
         self.assertEqual(recorder.line.call_args.kwargs, {"secret": True})
         self.assertNotIn("Found command: Syn-Typed", "\n".join(
             r.getMessage() for r in records))
+
+    def test_a_secret_is_asked_if_any_appliance_asks_for_a_password(self):
+        from mast_datapower.ssh import interactive
+        secret = "Syn-Typed-Secret-8"
+        records = self.capture()
+        calls = []
+        answers = [["12:00\nxi52#", "Password:"],
+                   ["echo " + secret + "\nsyn-prompt-7#",
+                    "echo " + secret + "\nsyn-prompt-7#"]]
+
+        def issue(command, env, timeout=60, secret=False):
+            calls.append((command, secret))
+            return answers.pop(0)
+
+        asked = []
+
+        def ask(prompt):
+            asked.append(("input", prompt))
+            if len(asked) == 1:
+                return "show clock"
+            raise SystemExit
+
+        def hidden(prompt):
+            asked.append(("getpass", prompt))
+            return secret
+
+        env = mock.Mock()
+        env.appliances = [mock.Mock(hostname="dp1"),
+                          mock.Mock(hostname="dp2")]
+        shown = []
+        params = mock.Mock(domain="default", input_file=None, timeout=5)
+        with mock.patch.object(interactive, "initialize_appliances",
+                               return_value="xi52# "), \
+                mock.patch.object(interactive, "getpass", hidden), \
+                mock.patch.object(interactive, "issue_command", issue), \
+                mock.patch.object(interactive, "display_output",
+                                  side_effect=shown.append), \
+                mock.patch("builtins.input", ask):
+            with self.assertRaises(SystemExit):
+                interactive._main(params, env, None)
+        # The password was asked for with no echo, and sent as a secret
+        # to both appliances, though the merged prompt is not a password
+        # prompt
+        self.assertEqual(calls, [("show clock", False), (secret, True)])
+        self.assertEqual(asked, [("input", "xi52# "),
+                                 ("getpass", "Password: "),
+                                 ("input", "[appliance]> ")])
+        text = "".join(shown) + "\n".join(r.getMessage() for r in records)
+        self.assertNotIn(secret, text)
+        self.assertNotIn("syn-prompt-7", text)
 
     def test_a_line_of_the_input_file_is_shown_when_it_is_not_secret(self):
         from mast_datapower.ssh import interactive

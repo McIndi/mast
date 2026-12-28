@@ -37,15 +37,32 @@ PASSWORD_CHANGE_PROMPTS = [
 ]
 PASSWORD_PROMPTS = ["Password: "] + PASSWORD_CHANGE_PROMPTS
 
+# What is shown, and logged, as the prompt after a secret line: the prompt
+# that the appliance sent is only kept in memory
+SAFE_PROMPT = "[appliance]> "
+
+
 class Input(object):
     """This is a class representing the ssh command prompt. This is a
     very simple CLI. It has a queue (python list) named commands which
     can be added to. If next() is called and this list is empty then
-    the user is prompted for the next command"""
+    the user is prompted for the next command.
+
+    `prompt` is the prompt of the appliances, kept in memory to know
+    what to do with the next line. `shown` is what the user sees as the
+    prompt. `secret` and `change` are True when the next line is a
+    password (of any appliance) and when it is a new password."""
     def __init__(self, prompt):
         """Initialization method"""
         self.commands = []
+        self.set(prompt, prompt, prompt in PASSWORD_PROMPTS,
+                 prompt in PASSWORD_CHANGE_PROMPTS)
+
+    def set(self, prompt, shown, secret, change):
         self.prompt = prompt
+        self.shown = shown
+        self.secret = secret
+        self.change = change
 
     def send(self, command):
         """Adds a command to the queue (the python list) commands"""
@@ -54,19 +71,48 @@ class Input(object):
     def __next__(self):
         """This is provided so that this object can function as
         an iterator."""
-        if self.prompt in PASSWORD_CHANGE_PROMPTS:
-            return getpass(self.prompt)
+        if self.change:
+            return getpass(self.shown)
 
         try:
             return self.commands.pop(0)
         except IndexError:
-            if self.prompt in PASSWORD_PROMPTS:
-                return getpass(self.prompt)
-            return input(self.prompt)
+            if self.secret:
+                return getpass(self.shown)
+            return input(self.shown)
 
     def __iter__(self):
         """return self as an iterator"""
         return self
+
+
+def _own_prompts(responses):
+    """The prompt of each appliance (the last line of its own response),
+    before the responses are merged."""
+    return [((r or "").splitlines()[-1:] or [""])[0] + ' '
+            for r in responses]
+
+
+def _next_prompt(responses, output, after_secret):
+    """What to do with the next line, as `(prompt, shown, secret,
+    change)`: `prompt` is the prompt of the merged output (in memory
+    only), `shown` the prompt to show and log, `secret` and `change` are
+    True if any appliance asks for a password (or a new one): the line is
+    then secret for all of them. After a secret line, only a fixed prompt
+    is shown (or, if a password is asked, the fixed text of that
+    prompt)."""
+    prompt = output.splitlines()[-1:][0] + ' '
+    own = _own_prompts(responses) + [prompt]
+    asking = [p for p in own if p in PASSWORD_PROMPTS]
+    change = any(p in PASSWORD_CHANGE_PROMPTS for p in own)
+    if asking:
+        # The text of our own table, not of the response
+        shown = PASSWORD_PROMPTS[PASSWORD_PROMPTS.index(asking[0])]
+    elif after_secret:
+        shown = SAFE_PROMPT
+    else:
+        shown = prompt
+    return prompt, shown, bool(asking), change
 
 
 def initialize_appliances(env, domain='default', timeout=120):
@@ -297,37 +343,39 @@ def _main(params, env, recorder):
             for command in fin:
                 # A line of the file is sent to a password prompt like
                 # a typed line: it is not logged, recorded or shown
-                secret = _input.prompt in PASSWORD_PROMPTS
+                secret = _input.secret
                 log.info("Found command: {}".format(
                     "********" if secret else command))
                 if recorder is not None:
                     recorder.line(command, secret=secret)
-                output = issue_command(command, env, timeout=timeout,
-                                       secret=secret)
-                output = format_output(output, env)
+                responses = issue_command(command, env, timeout=timeout,
+                                          secret=secret)
+                output = format_output(responses, env)
                 log.info(_found_output(output, secret))
-                prompt = output.splitlines()[-1:][0] + ' '
-                log.debug(f"Found prompt: {prompt}")
-                _input.prompt = prompt
+                prompt, shown, asks, change = _next_prompt(
+                    responses, output, secret)
+                log.debug(f"Found prompt: {shown}")
+                _input.set(prompt, shown, asks, change)
                 # output = '\n'.join(output.splitlines()[:-1]) + '\n'
                 display_output(
-                    _count_only(output) + prompt[:-1] if secret else output)
+                    _count_only(output) + shown if secret else output)
                 if ('Goodbye' in prompt) or ('Goodbye' in output):
                     display_output('Goodbye')
                     sys.exit(0)
     for command in _input:
         # A line typed at a password prompt is not logged
-        secret = _input.prompt in PASSWORD_PROMPTS
+        secret = _input.secret
         log.info("Found command: {}".format("********" if secret else command))
         if recorder is not None:
             recorder.line(command, secret=secret)
-        output = issue_command(command, env, timeout=timeout, secret=secret)
-        output = format_output(output, env)
+        responses = issue_command(command, env, timeout=timeout,
+                                  secret=secret)
+        output = format_output(responses, env)
         log.info(_found_output(output, secret))
-        prompt = output.splitlines()[-1:][0] + ' '
-        _input.prompt = prompt
-        shown = '\n'.join(output.splitlines()[:-1]) + '\n'
-        display_output(_count_only(output) if secret else shown)
+        prompt, shown, asks, change = _next_prompt(responses, output, secret)
+        _input.set(prompt, shown, asks, change)
+        body = '\n'.join(output.splitlines()[:-1]) + '\n'
+        display_output(_count_only(output) if secret else body)
         if ('Goodbye' in prompt) or ('Goodbye' in output):
             display_output('Goodbye')
             break
