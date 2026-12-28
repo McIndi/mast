@@ -163,6 +163,38 @@ class TestDates(unittest.TestCase):
         self.assertEqual((key, signature),
                          ("none (ML-DSA-65)", "none (ML-DSA-65)"))
 
+    def test_finite_field_dh_has_the_dates_of_ecdh(self):
+        for group, cipher in (
+                ("ffdhe2048", "TLS_AES_128_GCM_SHA256"),
+                ("ffdhe3072", None), ("ffdhe4096", None),
+                ("ffdhe6144", None), ("ffdhe8192", None),
+                (None, "DHE-RSA-AES256-GCM-SHA384"),
+                (None, "TLS_DHE_RSA_WITH_AES_128_GCM_SHA256"),
+                ("FFDHE2048", None)):
+            old = {name: None for name in ALL[4:]}
+            for extra in ({}, {"offers": offers(**old)},
+                          {"offers": offers(X25519MLKEM768=True)}):
+                with self.subTest(group=group, cipher=cipher, extra=bool(extra)):
+                    found = result(group=group, cipher=cipher, **extra)
+                    self.assertEqual(pl.transition_of(found)[0], self.DATES)
+        # ECDHE is not finite-field
+        self.assertEqual(pl.transition_of(result(
+            group="x25519", cipher="ECDHE-RSA-AES128-GCM-SHA256",
+            offers=offers(**{n: None for n in ALL[4:]})))[0], "")
+
+    def test_a_classical_signature_over_a_post_quantum_key_is_classical(self):
+        found = result("ML-DSA-65", sig="sha256WithRSAEncryption")
+        self.assertEqual(pl.certificate_of(found),
+                         "classical (sha256WithRSAEncryption)")
+        key, signature = pl.transition_of(found)[1:]
+        self.assertEqual(key, "none (ML-DSA-65)")
+        self.assertEqual(signature, self.DATES)
+        # and the other way round
+        found = result("RSA", sig="ML-DSA-65")
+        self.assertEqual(pl.certificate_of(found), "classical (RSA)")
+        found = result("SLH-DSA-SHA2-128s", sig="ecdsa-with-SHA256")
+        self.assertTrue(pl.certificate_of(found).startswith("classical"))
+
     def test_unknown_has_no_date(self):
         old = {name: None for name in ALL[4:]}
         self.assertEqual(pl.transition_of(result(offers=offers(**old)))[0],

@@ -148,6 +148,19 @@ def _dates(first, last):
     return "deprecated after {}, disallowed after {}".format(first, last)
 
 
+def finite_field(result):
+    """Whether the key exchange that the server and a default client
+    agreed is finite-field DH: the group is `ffdhe2048` to `ffdhe8192`,
+    or the cipher suite of TLS 1.2 is a DHE one (not ECDHE). Table 4 of
+    NIST IR 8547 gives it the dates of ECDH."""
+    group = ((result or {}).get("group") or "").lower()
+    cipher = ((result or {}).get("cipher") or "").upper().replace("_", "-")
+    if group.startswith("ffdhe"):
+        return True
+    return any(part in ("DHE", "EDH") for part in cipher.split("-")) \
+        and "ECDHE" not in cipher.split("-")
+
+
 def transition_of(result, deprecated=2030, disallowed=2035):
     """
     _function_: `mast.crypto.pqc_label.transition_of(result,
@@ -155,7 +168,7 @@ def transition_of(result, deprecated=2030, disallowed=2035):
 
     The NIST IR 8547 dates of a probe result: `(key exchange, certificate
     key, certificate signature)`, each a text or "" if no date applies or
-    it is not known. A port that accepts a hybrid or ML-KEM group has no
+    it is not known. Finite-field DH (`finite_field`) always has the dates. A port that accepts a hybrid or ML-KEM group has no
     date for its key exchange, as it has a post-quantum component
     (Table 5); a key or signature that is ML-DSA or SLH-DSA has none
     either.
@@ -164,6 +177,10 @@ def transition_of(result, deprecated=2030, disallowed=2035):
     exchange = {CLASSICAL_ONLY: _dates(deprecated, disallowed),
                 HYBRID_KEX: "none (has ML-KEM; classical groups too)",
                 ML_KEM_ONLY: "none (ML-KEM)"}.get(key_exchange_of(result), "")
+    if finite_field(result):
+        # Finite-field DH was agreed: classical, with the dates of ECDH
+        # (Table 4), whatever else the port accepts or the checks showed
+        exchange = _dates(deprecated, disallowed)
     chain = result.get("chain") or ()
     leaf = chain[0] if chain and isinstance(chain[0], dict) else {}
     found = []
