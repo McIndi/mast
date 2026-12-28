@@ -18,6 +18,9 @@ on:
   # to the release.
   workflow_call:
 
+permissions:
+  contents: read
+
 jobs:
   pip-audit:
     name: pip-audit${{ matrix.ref && format(' ({0})', matrix.ref) || '' }}
@@ -28,10 +31,10 @@ jobs:
         # An empty ref checks out the commit of the event.
         ref: ${{ github.event_name == 'schedule' && fromJSON('["main", "version_3"]') || fromJSON('[""]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ matrix.ref }}
-      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.15"
       - name: List the packages of uv.lock for every platform
@@ -59,7 +62,7 @@ jobs:
             audit -f markdown --desc on | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           exit $status
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           # release.yml downloads the artifact named audit.
