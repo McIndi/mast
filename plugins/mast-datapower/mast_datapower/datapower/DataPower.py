@@ -1135,14 +1135,15 @@ class DataPower(object):
                     'Timeout occurred while attempting: {}'.format(shown))
         self.log_info(
             "Response received: {}".format(
-                resp.replace('\n', '').replace('\r', '')))
+                _masked(resp, password).replace('\n', '').replace('\r', '')))
         resp = resp.strip()
         resp = resp.replace('\r', '')
         # if not resp.startswith(command):
         #     resp = ' {}\n{}'.format(_masked(command, password), resp)
         logger.info(
             "Finished execution of ssh_issue_command('{}', '{}'). Result: {}".format(
-                str(self), _masked(shown, password).strip(), resp
+                str(self), _masked(shown, password).strip(),
+                _masked(resp, password)
             ))
         # The history of the job: a password typed at a prompt is not kept
         typed = _masked(shown, password).strip()

@@ -108,6 +108,41 @@ class TestMastSsh(WebCase):
         self.assertIn("********", logged)
         self.assertNotIn("Typed-secret", logged)
 
+    def test_a_password_in_the_response_is_not_logged(self):
+        import logging
+        from mast_datapower.datapower import DataPower
+
+        class Channel(object):
+            def __init__(self):
+                self.answer = []
+
+            def sendall(self, text):
+                self.answer = [("\r\necho " + PASSWORD + "\r\nxi52# ")
+                               .encode()]
+
+            def recv_ready(self):
+                return bool(self.answer)
+
+            def recv(self, size):
+                return self.answer.pop(0)
+
+        appliance = DataPower("dp1", "admin:" + PASSWORD)
+        appliance._ssh_conn = Channel()
+        records = []
+        handler = logging.Handler()
+        handler.emit = records.append
+        loggers = [logging.getLogger(n) for n in
+                   ("audit", "DataPower.dp1", "DataPower.10.0.0.1")]
+        for logger in loggers:
+            logger.addHandler(handler)
+            self.addCleanup(logger.removeHandler, handler)
+        with mock.patch.object(DataPower, "ssh_is_connected",
+                               return_value=True):
+            appliance.ssh_issue_command("show clock")
+        logged = "\n".join(r.getMessage() for r in records)
+        self.assertIn("echo ********", logged)
+        self.assertNotIn(PASSWORD, logged)
+
     def test_an_empty_password_does_not_mask_every_character(self):
         from mast_datapower.datapower import DataPower
         from mast_datapower.datapower.DataPower import _masked
