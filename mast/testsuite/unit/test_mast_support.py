@@ -120,8 +120,25 @@ class TestRedact(unittest.TestCase):
         cap = support.MAX_REDACT_CHARS
         found = support.redact("a" * 10 + "\n" + "b" * cap)
         self.assertEqual(found, "a" * 10 + support.TRUNCATED)
+        # No complete line fits: only the marker
         self.assertEqual(support.redact("a" * (cap + 10)),
-                         support.TRUNCATED)
+                         "**TRUNCATED**")
+        self.assertEqual(support.redact(("a b " * cap)[:cap + 10]),
+                         "**TRUNCATED**")
+
+    def test_the_cap_inside_a_quoted_secret_field_drops_the_line(self):
+        cap = support.MAX_REDACT_CHARS
+        value = "Zq7-Synthetic-Value-9"
+        for lead in range(5, 50, 7):
+            field = '{"user": "x", "password": "' + value + '", "n": 1}'
+            # The cap falls somewhere in the field
+            text = "ok\n" + "x" * (cap - 3 - lead) + "\n" + field + "\n"
+            found = support.redact(text)
+            self.assertTrue(found.endswith(support.TRUNCATED), lead)
+            self.assertTrue(found.startswith("ok\n"), lead)
+            for part in (value, value[:4], "Synthetic"):
+                self.assertNotIn(part, found)
+            self.assertNotIn("password", found)
 
     def test_a_secret_at_the_cap_is_masked_and_the_marker_stays(self):
         cap = support.MAX_REDACT_CHARS

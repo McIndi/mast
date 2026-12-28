@@ -150,7 +150,7 @@ class TestMastSsh(WebCase):
         records = []
         handler = logging.Handler()
         handler.emit = records.append
-        for name in ("audit", "debug", "DataPower.dp1",
+        for name in ("audit", "debug", "ssh", "DataPower.dp1",
                      "DataPower.10.0.0.1"):
             logger = logging.getLogger(name)
             old = logger.level
@@ -229,6 +229,79 @@ class TestMastSsh(WebCase):
         self.assertNotIn(PASSWORD, str(caught.exception))
         self.assertNotIn(PASSWORD, "\n".join(
             r.getMessage() for r in records))
+
+    def test_the_response_to_a_secret_line_is_in_no_log_or_history(self):
+        import logging
+        from mast_datapower.datapower import DataPower
+        secret = "Syn-Typed-Secret-8"
+
+        class Channel(object):
+            def __init__(self):
+                self.answer = []
+
+            def sendall(self, text):
+                # Only a line of the secret is echoed back
+                echo = secret if secret in text else "12:00"
+                self.answer = [("\r\necho {}\r\nxi52# ".format(
+                    echo)).encode()]
+
+            def recv_ready(self):
+                return bool(self.answer)
+
+            def recv(self, size):
+                return self.answer.pop(0)
+
+        records = self.capture()
+        appliance = DataPower("dp1", "admin:" + PASSWORD)
+        appliance._ssh_conn = Channel()
+        with mock.patch.object(DataPower, "ssh_is_connected",
+                               return_value=True), \
+                mock.patch("mast_datapower.datapower.DataPower.transcript"
+                           ) as transcript:
+            answer = appliance.ssh_issue_command(secret, secret=True)
+            appliance.ssh_issue_command("show clock")
+        # The caller still has the response
+        self.assertIn(secret, answer)
+        kept = [c for c in transcript.add.call_args_list
+                if c.args[2] == "********"]
+        self.assertEqual(len(kept), 1)
+        self.assertNotIn(secret, repr(kept))
+        self.assertIn("characters", repr(kept))
+        logged = [r for r in records if "Syn-Typed" not in r.getMessage()]
+        for level in (logging.DEBUG, logging.INFO, logging.WARNING):
+            with self.subTest(level=level):
+                text = "\n".join(r.getMessage() for r in records
+                                if r.levelno >= level)
+                self.assertNotIn(secret, text)
+        # The responses of a line that is not secret are still logged
+        # (masked): the log of the command is not empty
+        self.assertTrue(any("echo 12:00" in r.getMessage()
+                            for r in records))
+        self.assertTrue(logged)
+
+    def test_the_session_does_not_log_the_output_of_a_secret_line(self):
+        import logging
+        from mast_datapower.ssh import interactive
+        secret = "Syn-Typed-Secret-8"
+        records = self.capture()
+        params = mock.Mock(domain="default", input_file=None, timeout=5)
+        with mock.patch.object(interactive, "initialize_appliances",
+                               return_value="Password: "), \
+                mock.patch.object(interactive, "getpass",
+                                  return_value=secret), \
+                mock.patch.object(
+                    interactive, "issue_command",
+                    return_value=["echo " + secret + "\nxi52# "]), \
+                mock.patch.object(interactive, "display_output"), \
+                mock.patch("builtins.input", side_effect=SystemExit):
+            with self.assertRaises(SystemExit):
+                interactive._main(params, mock.Mock(), None)
+        self.assertTrue(any("Found output" in r.getMessage()
+                            for r in records))
+        for level in (logging.DEBUG, logging.INFO, logging.WARNING):
+            with self.subTest(level=level):
+                self.assertNotIn(secret, "\n".join(
+                    r.getMessage() for r in records if r.levelno >= level))
 
     def test_an_empty_password_does_not_mask_every_character(self):
         from mast_datapower.datapower import DataPower

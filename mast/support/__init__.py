@@ -196,16 +196,13 @@ TRUNCATED = "\n**TRUNCATED**"
 
 
 def _cut(text):
-    """`text` up to the last line break (or else the last space) before
-    `MAX_REDACT_CHARS`: whole lines only, so that no secret is cut in
-    the middle and left half unmasked. A text with no break before the
-    limit (one long token) is dropped, which fails closed."""
+    """`text` up to the last complete line that fits in
+    `MAX_REDACT_CHARS`. The line that the limit falls in is dropped
+    whole, so that no secret is cut in the middle and left half
+    unmasked. If no complete line fits, the result is empty."""
     head = text[:MAX_REDACT_CHARS + 1]
-    for breaks in ("\n", " \t"):
-        at = max(head.rfind(mark) for mark in breaks)
-        if at != -1:
-            return head[:at]
-    return ""
+    at = head.rfind("\n")
+    return head[:at] if at != -1 else ""
 
 
 def redact(text):
@@ -232,7 +229,9 @@ def redact(text):
     text = _url_passwords(text)
     text = _BLOB.sub(lambda m: "**REDACTED {} characters**".format(
         len(m.group(0))), text)
-    return text + TRUNCATED if cut else text
+    if not cut:
+        return text
+    return text + TRUNCATED if text else TRUNCATED.lstrip("\n")
 
 
 def _home():

@@ -920,7 +920,8 @@ class DataPower(object):
                 raise
             resp = self._ssh_login_prompt(timeout)
             resp += self.ssh_issue_command("{}\n".format(_s(username)))
-            resp += self.ssh_issue_command("{}\n".format(_s(password)))
+            resp += self.ssh_issue_command("{}\n".format(_s(password)),
+                                           secret=True)
             if resp.strip().lower().endswith("login:"):
                 raise AuthenticationFailure(
                     "Invalid credentials provided, please ensure "
@@ -1137,23 +1138,30 @@ class DataPower(object):
                 raise SSHTimeoutError(
                     'Timeout occurred while attempting: {}'.format(
                         _masked(shown, password)))
-        self.log_info(
-            "Response received: {}".format(
-                _masked(resp, password).replace('\n', '').replace('\r', '')))
+        # The response to a secret line is not logged, nor kept in the
+        # history: only that it came back, and its length
+        if secret:
+            self.log_info("Response received: {} characters".format(
+                len(resp.strip())))
+        else:
+            self.log_info(
+                "Response received: {}".format(
+                    _masked(resp, password).replace('\n', '').replace(
+                        '\r', '')))
         resp = resp.strip()
         resp = resp.replace('\r', '')
         # if not resp.startswith(command):
         #     resp = ' {}\n{}'.format(_masked(command, password), resp)
+        kept = ("{} characters".format(len(resp)) if secret
+                else _masked(resp, password))
         logger.info(
             "Finished execution of ssh_issue_command('{}', '{}'). Result: {}".format(
-                str(self), _masked(shown, password).strip(),
-                _masked(resp, password)
+                str(self), _masked(shown, password).strip(), kept
             ))
         # The history of the job: a password typed at a prompt is not kept
         typed = _masked(shown, password).strip()
         transcript.add(self.hostname, "SSH", typed,
-                       [("command", typed),
-                        ("response", _masked(resp, password))])
+                       [("command", typed), ("response", kept)])
         return resp
 
     @correlate

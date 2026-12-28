@@ -306,7 +306,9 @@ def _main(params, env, recorder):
             recorder.line(command, secret=secret)
         output = issue_command(command, env, timeout=timeout, secret=secret)
         output = format_output(output, env)
-        log.info(f"Found output: {output}")
+        # The output to a secret line is not logged: only its length
+        log.info("Found output: {} characters".format(len(output))
+                 if secret else f"Found output: {output}")
         prompt = output.splitlines()[-1:][0] + ' '
         _input.prompt = prompt
         output = '\n'.join(output.splitlines()[:-1]) + '\n'
