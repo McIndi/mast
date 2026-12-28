@@ -252,6 +252,10 @@ def _get(item, key):
     return item.get(key) if isinstance(item, dict) else getattr(item, key, None)
 
 
+# The versions whose cipher suites the probe keeps (mast.crypto.probe)
+_PROBED_VERSIONS = ("TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3")
+
+
 def _version(protocol):
     """`1.3` of `TLSv1.3`, `3.0` of `SSLv3`."""
     return protocol.replace("TLSv", "").replace("SSLv3", "3.0")
@@ -277,7 +281,10 @@ def cbom(snapshots, now=None):
     * a `file` for each file, with what uses it (`mast:unused` if
     nothing does and its users are known);
     * a `protocol` for each port that the TLS probe reached, with what
-    it negotiated, the certificates it served and what it accepted;
+    it negotiated, the cipher suites that it accepted (all in
+    `cipherSuites`; `mast:ciphers.<version>` has them for each version,
+    and `mast:ciphers-unknown.<version>` the ones that could not be
+    tried), the certificates it served and what it accepted;
     * the relations as `dependencies`;
     * the findings of the posture rules as `vulnerabilities`.
 
@@ -490,9 +497,19 @@ def cbom(snapshots, now=None):
             protocol = {"type": "tls"}
             if result.get("protocol"):
                 protocol["version"] = _version(result["protocol"])
-            if result.get("cipher"):
-                protocol["cipherSuites"] = [
-                    cipher_suite(suites.iana_name(result["cipher"]))]
+            # The suite that a default client gets first, then each
+            # suite that the probe found accepted on any version (the
+            # versions are in the properties: CycloneDX has one list)
+            ciphers = result.get("ciphers") or {}
+            names = [suites.iana_name(result["cipher"])] \
+                if result.get("cipher") else []
+            for version in _PROBED_VERSIONS:
+                for suite in (ciphers.get(version) or {}).get("accepted") or ():
+                    name = suites.iana_name(suite)
+                    if name not in names:
+                        names.append(name)
+            if names:
+                protocol["cipherSuites"] = [cipher_suite(n) for n in names]
             uses = []
             if result.get("group"):
                 group = result["group"]
@@ -540,6 +557,25 @@ def cbom(snapshots, now=None):
                 if value:
                     properties.append({"name": "mast:" + name,
                                        "value": str(value)})
+            for version in _PROBED_VERSIONS:
+                found = ciphers.get(version)
+                if not found:
+                    continue
+                if found.get("accepted"):
+                    properties.append({
+                        "name": "mast:ciphers." + version,
+                        "value": ", ".join(suites.iana_name(c)
+                                           for c in found["accepted"])})
+                # Not tried is not refused: say which and why
+                if found.get("unknown") or not found.get("complete", True):
+                    properties.append({
+                        "name": "mast:ciphers-unknown." + version,
+                        "value": "{}{}".format(
+                            ", ".join(suites.iana_name(c)
+                                      for c in found.get("unknown") or ())
+                            or "some suites",
+                            ": " + found["note"] if found.get("note")
+                            else "")})
             components.append({
                 "type": "cryptographic-asset", "bom-ref": ref,
                 "name": "{} (probed)".format(where),
