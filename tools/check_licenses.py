@@ -95,7 +95,8 @@ ALLOWED = {_norm(x).casefold() for x in _SPDX + _LEGACY}
 # version). Value: the reason, including where the licence was checked and
 # what the licence requires of a closed build. A new version needs a new entry.
 REVIEWED_PACKAGES: dict[tuple[str, str], str] = {
-    # Grant's rulings of 2026-12-27 (PR 265). The licence texts are in
+    # Grant's rulings of 2026-12-27 (PR 265); paramiko and keyutils SPDX
+    # corrected 2026-12-28 (PR 267). The licence texts are in
     # licenses/, and THIRD_PARTY_NOTICES.md has the source links.
     ("cherrypy", "18.10.0"): (
         "Allowed as BSD-3-Clause. LICENSE.md at tag v18.10.0 is the BSD "
