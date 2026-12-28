@@ -143,6 +143,93 @@ class TestMastSsh(WebCase):
         self.assertIn("echo ********", logged)
         self.assertNotIn(PASSWORD, logged)
 
+    def capture(self):
+        """The records of every logger that the SSH methods use, at the
+        lowest level (the debug level of the whole logging)."""
+        import logging
+        records = []
+        handler = logging.Handler()
+        handler.emit = records.append
+        for name in ("audit", "debug", "DataPower.dp1",
+                     "DataPower.10.0.0.1"):
+            logger = logging.getLogger(name)
+            old = logger.level
+            logger.setLevel(logging.DEBUG)
+            logger.addHandler(handler)
+            self.addCleanup(logger.setLevel, old)
+            self.addCleanup(logger.removeHandler, handler)
+        return records
+
+    def test_a_response_and_a_typed_secret_are_in_no_log_level(self):
+        import logging
+        from mast_datapower.datapower import DataPower
+
+        class Channel(object):
+            def __init__(self):
+                self.answer = []
+
+            def sendall(self, text):
+                self.answer = [("\r\necho {}\r\nxi52# ".format(
+                    PASSWORD)).encode()]
+
+            def recv_ready(self):
+                return bool(self.answer)
+
+            def recv(self, size):
+                return self.answer.pop(0)
+
+        records = self.capture()
+        appliance = DataPower("dp1", "admin:" + PASSWORD)
+        appliance._ssh_conn = Channel()
+        with mock.patch.object(DataPower, "ssh_is_connected",
+                               return_value=True):
+            appliance.ssh_issue_command("show clock")
+            appliance.ssh_issue_command("Typed-Secret-4", secret=True)
+        # The two helpers that return what the appliance said
+        with mock.patch.object(
+                DataPower, "ssh_issue_command",
+                return_value="echo " + PASSWORD), \
+                mock.patch.object(DataPower, "ssh_connect"), \
+                mock.patch.object(DataPower, "ssh_disconnect"):
+            appliance.ssh_add_rbm_fallback(["bob"])
+            appliance.ssh_del_rbm_fallback(["bob"])
+        self.assertTrue(records)
+        for level in (logging.DEBUG, logging.INFO, logging.WARNING):
+            with self.subTest(level=level):
+                logged = "\n".join(r.getMessage() for r in records
+                                   if r.levelno >= level)
+                self.assertNotIn(PASSWORD, logged)
+                self.assertNotIn("Typed-Secret-4", logged)
+
+    def test_ssh_finished_command_does_not_log_the_response(self):
+        from mast_datapower.datapower import DataPower
+        records = self.capture()
+        appliance = DataPower("dp1", "admin:" + PASSWORD)
+        channel = mock.Mock()
+        channel.recv_ready.return_value = False
+        appliance._ssh_conn = channel
+        self.assertTrue(appliance.ssh_finished_command(
+            "\nsecret-in-response-3\nxi52#"))
+        logged = "\n".join(r.getMessage() for r in records)
+        self.assertIn("ssh_finished_command", logged)
+        self.assertNotIn("secret-in-response-3", logged)
+
+    def test_a_timeout_does_not_name_a_typed_secret(self):
+        from mast_datapower.datapower import DataPower
+        records = self.capture()
+        appliance = DataPower("dp1", "admin:" + PASSWORD)
+        channel = mock.Mock()
+        channel.recv_ready.return_value = False
+        appliance._ssh_conn = channel
+        with mock.patch.object(DataPower, "ssh_is_connected",
+                               return_value=True), \
+                mock.patch("mast_datapower.datapower.DataPower.sleep"):
+            with self.assertRaises(Exception) as caught:
+                appliance.ssh_issue_command(PASSWORD, timeout=0)
+        self.assertNotIn(PASSWORD, str(caught.exception))
+        self.assertNotIn(PASSWORD, "\n".join(
+            r.getMessage() for r in records))
+
     def test_an_empty_password_does_not_mask_every_character(self):
         from mast_datapower.datapower import DataPower
         from mast_datapower.datapower.DataPower import _masked

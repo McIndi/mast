@@ -277,9 +277,9 @@ def _escape(string):
     )
 
 
-def logged(name="mast"):
+def logged(name="mast", arguments=True, result=True):
     """
-    _function_: `mast.logging.logged(name="mast")`
+    _function_: `mast.logging.logged(name="mast", arguments=True, result=True)`
 
     This function is a decorator which will log all calls to the
     decorated function along with any arguments passed in.
@@ -288,6 +288,9 @@ def logged(name="mast"):
 
     * `name`: The name of the logger to use. This will be used to
     construct the name of the log file as well.
+    * `arguments`: `False` to leave the arguments out of the log (a
+    function that is given a response of an appliance or a secret).
+    * `result`: `False` to leave the result out of the log.
 
     Usage:
 
@@ -300,15 +303,18 @@ def logged(name="mast"):
 
         function_1("some_value")
     """
+    show_result = result
+
     def _decorator(func):
 
         @wraps(func)
         def _wrapper(*args, **kwargs):
             logger = make_logger(name)
-            arguments = _format_arguments(args, kwargs)
+            shown = _format_arguments(args, kwargs) if arguments \
+                else "..."
             logger.debug(
                 "Attempting to execute {}({})".format(
-                    func.__name__, arguments))
+                    func.__name__, shown))
             try:
                 result = func(*args, **kwargs)
             except Exception:
@@ -316,14 +322,15 @@ def logged(name="mast"):
                     "An unhandled exception occurred while "
                     "attempting to execute {}({})".format(
                         func.__name__,
-                        arguments
+                        shown
                     )
                 )
                 raise
-            _result = _escape(repr(result))
+            _result = _escape(repr(result)) if show_result \
+                else "..."
             msg = "Finished execution of {}({}). Result: {}".format(
                 func.__name__,
-                arguments,
+                shown,
                 _result
             )
             logger.debug(msg)
