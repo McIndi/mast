@@ -734,7 +734,14 @@ class TestCryptoPage(WebCase):
                   "server", "SSLServerProfile")}
         files = [{"domain": D, "location": "cert:", "name": "cert:///x.pem",
                   "size": 10, "modified": None}]
-        now = datetime.now(timezone.utc)
+        # The fixtures are dated from T0, so the page runs at T0 too. With
+        # the real clock the certificates age and the results drift.
+        for clock in ("posture", "page", "inventory", "probe"):
+            patcher = mock.patch(f"mast.datapower.crypto.{clock}._now",
+                                 return_value=T0)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        now = T0
         self.first = inventory.save(registry.by_name("dp1").id, snapshot(
             [old], dict([old_cert])), now - timedelta(days=1))
         posture.evaluate(self.first)
