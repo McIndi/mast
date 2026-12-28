@@ -1154,10 +1154,10 @@ class DataPower(object):
         #     resp = ' {}\n{}'.format(_masked(command, password), resp)
         kept = ("{} characters".format(len(resp)) if secret
                 else _masked(resp, password))
+        # The command and the response are in the lines above (and in
+        # the history of the job): this line has the appliance only
         logger.info(
-            "Finished execution of ssh_issue_command('{}', '{}'). Result: {}".format(
-                str(self), _masked(shown, password).strip(), kept
-            ))
+            "Finished execution of ssh_issue_command('{}')".format(str(self)))
         # The history of the job: a password typed at a prompt is not kept
         typed = _masked(shown, password).strip()
         transcript.add(self.hostname, "SSH", typed,

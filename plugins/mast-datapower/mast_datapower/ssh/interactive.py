@@ -267,6 +267,17 @@ being reliably used for other machine types"""
         recorder.finish()
 
 
+def _count_only(output):
+    """What is shown, and logged, of the response to a secret line: its
+    length, not its text."""
+    return "{} characters\n".format(len(output))
+
+
+def _found_output(output, secret):
+    return "Found output: " + (
+        _count_only(output).strip() if secret else output)
+
+
 def _main(params, env, recorder):
     domain = params.domain
     input_file = params.input_file
@@ -284,17 +295,23 @@ def _main(params, env, recorder):
             sys.exit(-1)
         with open(input_file, "r") as fin:
             for command in fin:
-                log.info(f"Found command: {command}")
+                # A line of the file is sent to a password prompt like
+                # a typed line: it is not logged, recorded or shown
+                secret = _input.prompt in PASSWORD_PROMPTS
+                log.info("Found command: {}".format(
+                    "********" if secret else command))
                 if recorder is not None:
-                    recorder.line(command)
-                output = issue_command(command, env, timeout=timeout)
+                    recorder.line(command, secret=secret)
+                output = issue_command(command, env, timeout=timeout,
+                                       secret=secret)
                 output = format_output(output, env)
-                log.info(f"Found output: {output}")
+                log.info(_found_output(output, secret))
                 prompt = output.splitlines()[-1:][0] + ' '
                 log.debug(f"Found prompt: {prompt}")
                 _input.prompt = prompt
                 # output = '\n'.join(output.splitlines()[:-1]) + '\n'
-                display_output(output)
+                display_output(
+                    _count_only(output) + prompt[:-1] if secret else output)
                 if ('Goodbye' in prompt) or ('Goodbye' in output):
                     display_output('Goodbye')
                     sys.exit(0)
@@ -306,13 +323,11 @@ def _main(params, env, recorder):
             recorder.line(command, secret=secret)
         output = issue_command(command, env, timeout=timeout, secret=secret)
         output = format_output(output, env)
-        # The output to a secret line is not logged: only its length
-        log.info("Found output: {} characters".format(len(output))
-                 if secret else f"Found output: {output}")
+        log.info(_found_output(output, secret))
         prompt = output.splitlines()[-1:][0] + ' '
         _input.prompt = prompt
-        output = '\n'.join(output.splitlines()[:-1]) + '\n'
-        display_output(output)
+        shown = '\n'.join(output.splitlines()[:-1]) + '\n'
+        display_output(_count_only(output) if secret else shown)
         if ('Goodbye' in prompt) or ('Goodbye' in output):
             display_output('Goodbye')
             break

@@ -126,16 +126,9 @@ class TestMastSsh(WebCase):
             def recv(self, size):
                 return self.answer.pop(0)
 
+        records = self.capture()
         appliance = DataPower("dp1", "admin:" + PASSWORD)
         appliance._ssh_conn = Channel()
-        records = []
-        handler = logging.Handler()
-        handler.emit = records.append
-        loggers = [logging.getLogger(n) for n in
-                   ("audit", "DataPower.dp1", "DataPower.10.0.0.1")]
-        for logger in loggers:
-            logger.addHandler(handler)
-            self.addCleanup(logger.removeHandler, handler)
         with mock.patch.object(DataPower, "ssh_is_connected",
                                return_value=True):
             appliance.ssh_issue_command("show clock")
@@ -279,29 +272,110 @@ class TestMastSsh(WebCase):
                             for r in records))
         self.assertTrue(logged)
 
-    def test_the_session_does_not_log_the_output_of_a_secret_line(self):
-        import logging
+    def run_session(self, input_file=None, recorder=None):
+        """_main with a secret typed (or read from `input_file`) at a
+        password prompt, and the appliance echoing it back. Returns the
+        text that reached the display and the records of the logs."""
         from mast_datapower.ssh import interactive
-        secret = "Syn-Typed-Secret-8"
+        self.secret = "Syn-Typed-Secret-8"
         records = self.capture()
-        params = mock.Mock(domain="default", input_file=None, timeout=5)
+        shown = []
+        params = mock.Mock(domain="default", input_file=input_file,
+                           timeout=5)
         with mock.patch.object(interactive, "initialize_appliances",
                                return_value="Password: "), \
                 mock.patch.object(interactive, "getpass",
-                                  return_value=secret), \
+                                  return_value=self.secret), \
                 mock.patch.object(
                     interactive, "issue_command",
-                    return_value=["echo " + secret + "\nxi52# "]), \
-                mock.patch.object(interactive, "display_output"), \
+                    return_value=["echo " + self.secret + "\nxi52# "]), \
+                mock.patch.object(interactive, "display_output",
+                                  side_effect=shown.append), \
                 mock.patch("builtins.input", side_effect=SystemExit):
             with self.assertRaises(SystemExit):
-                interactive._main(params, mock.Mock(), None)
+                interactive._main(params, mock.Mock(), recorder)
+        return "".join(shown), records
+
+    def check_the_secret_is_nowhere(self, shown, records):
+        import logging
+        self.assertNotIn(self.secret, shown)
+        self.assertIn("characters", shown)
         self.assertTrue(any("Found output" in r.getMessage()
                             for r in records))
         for level in (logging.DEBUG, logging.INFO, logging.WARNING):
             with self.subTest(level=level):
-                self.assertNotIn(secret, "\n".join(
+                self.assertNotIn(self.secret, "\n".join(
                     r.getMessage() for r in records if r.levelno >= level))
+
+    def test_the_session_shows_and_logs_only_the_size_of_a_secret_response(
+            self):
+        shown, records = self.run_session()
+        self.check_the_secret_is_nowhere(shown, records)
+
+    def test_a_line_of_the_input_file_is_handled_like_a_typed_line(self):
+        path = os.path.join(tempfile.mkdtemp(dir=self.tmp), "in.txt")
+        with open(path, "w") as handle:
+            handle.write("Syn-Typed-Secret-8\n")
+        recorder = mock.Mock()
+        shown, records = self.run_session(path, recorder)
+        self.check_the_secret_is_nowhere(shown, records)
+        # The prompt after the response is still shown
+        self.assertIn("xi52#", shown)
+        self.assertEqual(recorder.line.call_args.kwargs, {"secret": True})
+        self.assertNotIn("Found command: Syn-Typed", "\n".join(
+            r.getMessage() for r in records))
+
+    def test_a_line_of_the_input_file_is_shown_when_it_is_not_secret(self):
+        from mast_datapower.ssh import interactive
+        path = os.path.join(tempfile.mkdtemp(dir=self.tmp), "in.txt")
+        with open(path, "w") as handle:
+            handle.write("show clock\n")
+        shown = []
+        params = mock.Mock(domain="default", input_file=path, timeout=5)
+        with mock.patch.object(interactive, "initialize_appliances",
+                               return_value="xi52# "), \
+                mock.patch.object(interactive, "issue_command",
+                                  return_value=["12:00\nxi52# "]), \
+                mock.patch.object(interactive, "display_output",
+                                  side_effect=shown.append), \
+                mock.patch("builtins.input", side_effect=SystemExit):
+            with self.assertRaises(SystemExit):
+                interactive._main(params, mock.Mock(), None)
+        self.assertIn("12:00\nxi52# ", shown)
+
+    def test_the_line_of_the_end_of_a_command_has_no_text_of_a_secret(self):
+        from mast_datapower.datapower import DataPower
+        secret = "Syn-Typed-Secret-8"
+
+        class Channel(object):
+            def __init__(self):
+                self.answer = []
+
+            def sendall(self, text):
+                self.answer = [("\r\necho {} {}\r\nxi52# ".format(
+                    secret, PASSWORD)).encode()]
+
+            def recv_ready(self):
+                return bool(self.answer)
+
+            def recv(self, size):
+                return self.answer.pop(0)
+
+        records = self.capture()
+        appliance = DataPower("dp1", "admin:" + PASSWORD)
+        appliance._ssh_conn = Channel()
+        with mock.patch.object(DataPower, "ssh_is_connected",
+                               return_value=True):
+            appliance.ssh_issue_command(secret, secret=True)
+            appliance.ssh_issue_command("show " + PASSWORD)
+        ends = [r.getMessage() for r in records
+                if r.getMessage().startswith("Finished execution of "
+                                             "ssh_issue_command")]
+        self.assertEqual(len(ends), 2)
+        for line in ends:
+            self.assertEqual(
+                line, "Finished execution of ssh_issue_command("
+                      "'DataPower(dp1)')")
 
     def test_an_empty_password_does_not_mask_every_character(self):
         from mast_datapower.datapower import DataPower
