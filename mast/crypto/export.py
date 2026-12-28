@@ -645,6 +645,39 @@ SHEETS["TLS endpoints"] = ENDPOINT_COLUMNS
 _VERSIONS = ("TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3")
 
 
+_CIPHER_VERSIONS = ("TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3")
+
+
+def _cipher_text(ciphers):
+    """The accepted cipher suites of a probe result's `ciphers`
+    (`{offer: {accepted, unknown, complete, note, handshakes}}`), grouped
+    by version: `TLSv1.2: A, B; TLSv1.3: C`. A version whose list is
+    incomplete, or has unknown suites, says so (`INCOMPLETE`, with the
+    count of unknown suites), so that a partial list is not read as the
+    full one. A version that was refused has no entry. Blank if the
+    result has no `ciphers`."""
+    if not isinstance(ciphers, dict) or not ciphers:
+        return ""
+    parts = []
+    for version in _CIPHER_VERSIONS + tuple(
+            v for v in ciphers if v not in _CIPHER_VERSIONS):
+        entry = ciphers.get(version)
+        if not isinstance(entry, dict):
+            continue
+        accepted = list(entry.get("accepted") or ())
+        unknown = list(entry.get("unknown") or ())
+        partial = entry.get("complete") is False or unknown
+        if not accepted and not partial:
+            continue
+        text = ", ".join(accepted) if accepted else "none found"
+        if partial:
+            text += " [INCOMPLETE{}{}]".format(
+                ": {} unknown".format(len(unknown)) if unknown else "",
+                " - " + str(entry["note"]) if entry.get("note") else "")
+        parts.append("{}: {}".format(version, text))
+    return "; ".join(parts)
+
+
 def _years():
     from mast.crypto.pqc_label import years
     try:
@@ -673,10 +706,7 @@ def endpoint_row(target, probe, years=(2030, 2035)):
     # could not be tried
     hybrid_text = "yes" if any(v is True for v in hybrid) else \
         "" if any(v is None for v in hybrid) else "no"
-    # What the collector of the accepted cipher suites keeps, if it ran
-    ciphers = result.get("accepted_ciphers")
-    ciphers = ", ".join(ciphers) if isinstance(ciphers, (list, tuple)) \
-        else (ciphers or "")
+    ciphers = _cipher_text(result.get("ciphers"))
     return [
         target, probe["host"], probe["port"],
         (result.get("target") or {}).get("server_name") or ""] \

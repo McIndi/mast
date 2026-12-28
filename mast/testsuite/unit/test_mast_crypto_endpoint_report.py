@@ -278,17 +278,40 @@ class TestReport(unittest.TestCase):
         self.assertEqual((cells["Hybrid accepted"], cells["Key exchange (PQC)"]),
                          ("", "unknown"))
 
-    def test_accepted_ciphers_are_read_if_present_and_blank_if_not(self):
-        plain = result()
-        with_ciphers = result(accepted_ciphers=["TLS_AES_128_GCM_SHA256",
-                                                "TLS_AES_256_GCM_SHA384"])
+    def test_accepted_ciphers_by_version(self):
+        ciphers = {
+            "TLSv1.0": {"accepted": [], "unknown": [], "complete": True,
+                        "note": "", "handshakes": 1},
+            "TLSv1.1": {"accepted": [], "unknown": [], "complete": False,
+                        "note": "could not be tried", "handshakes": 0},
+            "TLSv1.2": {"accepted": ["ECDHE-RSA-AES128-GCM-SHA256",
+                                     "AES256-SHA"],
+                        "unknown": [], "complete": True, "note": "",
+                        "handshakes": 3},
+            "TLSv1.3": {"accepted": ["TLS_AES_128_GCM_SHA256"],
+                        "unknown": ["TLS_AES_256_GCM_SHA384",
+                                    "TLS_CHACHA20_POLY1305_SHA256"],
+                        "complete": False, "note": "no set_ciphersuites",
+                        "handshakes": 0}}
         found = export.rows([snapshot([
-            one("10.0.0.1", 443, plain),
-            one("10.0.0.2", 443, with_ciphers)])])["TLS endpoints"]
+            one("10.0.0.1", 443, result()),
+            one("10.0.0.2", 443, result(ciphers=ciphers))])])[
+                "TLS endpoints"]
         column = self.COLUMNS.index("Accepted cipher suites")
         self.assertEqual(found[0][column], "")
-        self.assertEqual(found[1][column],
-                         "TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384")
+        text = found[1][column]
+        self.assertEqual(text.split("; ")[0],
+                         "TLSv1.1: none found [INCOMPLETE - could not be "
+                         "tried]")
+        self.assertIn("TLSv1.2: ECDHE-RSA-AES128-GCM-SHA256, AES256-SHA",
+                      text)
+        # A complete list has no mark; a refused version is left out
+        self.assertNotIn("TLSv1.0", text)
+        self.assertNotIn("TLSv1.2: ECDHE-RSA-AES128-GCM-SHA256, AES256-SHA "
+                         "[", text)
+        self.assertTrue(text.endswith(
+            "TLSv1.3: TLS_AES_128_GCM_SHA256 [INCOMPLETE: 2 unknown - "
+            "no set_ciphersuites]"))
 
     def test_the_csv(self):
         snaps = [snapshot([one("10.0.0.1", 443, result()),
