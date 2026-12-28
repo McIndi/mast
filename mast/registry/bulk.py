@@ -50,16 +50,26 @@ class BulkError(registry.RegistryError):
 
 
 def _split(line):
-    """`(host, port text)` of one line."""
+    """`(host, port text)` of one line. Raises `ValueError` with the
+    reason for a line that has no such form (a bracket that is not
+    closed, a CSV row that cannot be read)."""
     if "," in line:
-        cells = next(csv.reader([line]))
-        host, port = cells[0].strip(), (cells[1].strip()
-                                        if len(cells) > 1 else "")
+        try:
+            cells = next(csv.reader([line], strict=True))
+        except csv.Error as exc:
+            raise ValueError("the CSV row cannot be read: {}".format(exc))
+        host = cells[0].strip()
+        port = cells[1].strip() if len(cells) > 1 else ""
         if not port:
             host, _, port = host.rpartition(":")
-        return host, port
-    host, _, port = line.rpartition(":")
-    return host.strip(), port.strip()
+    else:
+        host, _, port = line.rpartition(":")
+    host, port = host.strip(), port.strip()
+    if host.startswith("[") != host.endswith("]") or \
+            host.count("[") > 1 or host.count("]") > 1 or (
+                "[" in host.strip("[]") or "]" in host.strip("[]")):
+        raise ValueError("{!r} has a bracket that is not closed".format(host))
+    return host, port
 
 
 def parse(text):
@@ -68,14 +78,19 @@ def parse(text):
 
     `([(line number, host, port)], [(line number, why)])` of the text of
     a file: the lines that are `host:port` (or `host,port`), and those
-    that are not. Does not look at the network.
+    that are not. Does not look at the network. Raises `BulkError` for a
+    file of more than `MAX_LINES` lines.
     """
     found, problems = [], []
     for number, raw in enumerate(io.StringIO(text), 1):
         line = raw.strip().lstrip("\ufeff")
         if not line or line.startswith("#"):
             continue
-        host, port = _split(line)
+        try:
+            host, port = _split(line)
+        except ValueError as exc:
+            problems.append((number, str(exc)))
+            continue
         host = host.strip("[]")
         if not found and not problems and host.lower() == "host" \
                 and port.lower() == "port":
@@ -89,8 +104,8 @@ def parse(text):
         else:
             found.append((number, host, int(port)))
     if len(found) + len(problems) > MAX_LINES:
-        raise registry.InvalidValue(
-            "The file has more than {} lines.".format(MAX_LINES))
+        raise BulkError([(MAX_LINES + 1, "the file has more than {} lines"
+                          .format(MAX_LINES))])
     return found, problems
 
 
@@ -128,7 +143,7 @@ def check(entries, problems=(), networks=None, principal=None):
     _function_: `mast.registry.bulk.check(entries, problems=(),
     networks=None, principal=None)`
 
-    Check the `entries` of `parse`, in this order: the file itself (a
+    Check the `entries` of `parse` (`networks` is not used now: `registry.check_new` reads `[probe] allow`), in this order: the file itself (a
     line twice), then what `principal` may add (`w` on each new target:
     a refusal comes before anything about the registry, so that the
     answer does not tell a user what exists outside their scope), then
@@ -136,8 +151,6 @@ def check(entries, problems=(), networks=None, principal=None):
     Returns `[(name, host, port, line)]`, or raises `BulkError` for all
     the `problems` of every step.
     """
-    from mast.crypto.probe import allowed_networks, check_endpoint
-    networks = allowed_networks() if networks is None else networks
     problems = list(problems)
     seen, unique = {}, []
     for number, host, port in entries:
@@ -154,12 +167,10 @@ def check(entries, problems=(), networks=None, principal=None):
         raise BulkError(sorted(problems + refused))
     good = []
     for number, host, port, name in unique:
-        if registry.by_name(name) is not None:
-            problems.append((number, "the name {} is taken".format(name)))
-            continue
+        # What `add` checks before it writes: the same, with no write
         try:
-            check_endpoint(host, port, networks, unresolved_ok=True)
-        except ValueError as exc:
+            registry.check_new(name, "endpoint", host, {"port": port})
+        except registry.RegistryError as exc:
             problems.append((number, str(exc)))
             continue
         good.append((name, host, port, number))
@@ -183,7 +194,7 @@ def add_endpoints(text, principal=None, dry_run=False, notes=""):
     entries, problems = parse(text)
     good = check(entries, problems, principal=principal)
     if not good:
-        raise registry.InvalidValue("The file has no host:port line.")
+        raise BulkError([(1, "the file has no host:port line")])
     if not dry_run:
         lines = {name: number for name, _, _, number in good}
         try:

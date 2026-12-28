@@ -560,6 +560,23 @@ def _insert(session, prepared):
     return _view(session, record)
 
 
+def check_new(name, kind, address=None, attributes=None, notes=""):
+    """
+    _function_: `mast.registry.check_new(name, kind, address=None,
+    attributes=None, notes="")`
+
+    Everything that `add` checks before it writes, and writes nothing:
+    the name, the kind, the attributes, the address, the rule of
+    `[probe] allow` for an endpoint, and that no target or fleet has the
+    name. Raises `InvalidValue` or `NameTaken`, as `add` does.
+    """
+    prepared = _prepare_add(name, kind, address, attributes, notes, None)
+    with db.session(write=False) as session:
+        if _target(session, name) or _fleet(session, name):
+            raise NameTaken("The name {} is taken.".format(name))
+    return prepared
+
+
 def add_many(items):
     """
     _function_: `mast.registry.add_many(items)`

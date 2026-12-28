@@ -114,6 +114,19 @@ class TestFields(unittest.TestCase):
         # the certificate is still read
         self.assertEqual(pl.certificate_of(found), "classical (RSA)")
 
+    def test_a_pure_mlkem_check_that_was_not_made_is_unknown(self):
+        # hybrid refused, MLKEM768 not tried: not "classical only"
+        found = result(offers=offers(MLKEM768=None))
+        self.assertEqual(pl.key_exchange_of(found), "unknown")
+        # unless a hybrid group was accepted
+        found = result(offers=offers(MLKEM768=None, X25519MLKEM768=True))
+        self.assertEqual(pl.key_exchange_of(found), "hybrid")
+        # and refused is refused
+        self.assertEqual(pl.key_exchange_of(result()), "classical only")
+        self.assertEqual(pl.transition_of(result(
+            group=None, cipher="TLS_AES_256_GCM_SHA384",
+            offers=offers(MLKEM768=None)))[0], "")
+
     def test_unknown_when_nothing_answered(self):
         self.assertEqual(pl.key_exchange_of(
             {"ok": False, "error": "refused", "offers": {}}), "unknown")
@@ -548,6 +561,38 @@ class TestProbeOnly(SqliteCase):
         self.assertEqual([s["target"] for s in export.load(readable=set())],
                          ["(no target)"])
 
+    def test_the_export_is_offered_for_probe_only_views(self):
+        from mast.crypto.probe import save
+        from mast.testsuite.unit.web_helpers import (
+            PASSWORD, as_role, create_app, fast_hashes, server_conf)
+        from mast.auth import users
+        fast_hashes(self)
+        users.add("admin", PASSWORD, as_role("admin"))
+        users.set_password("admin", PASSWORD)
+        client = create_app(server_conf()).test_client()
+        client.get("/login")
+        with client.session_transaction() as session:
+            token = session["csrf"]
+        client.post("/login", data={"username": "admin",
+                                    "password": PASSWORD,
+                                    "csrf_token": token, "next": "/"})
+        self.assertIn("data-export-button disabled",
+                      client.get("/crypto").get_data(as_text=True))
+        self.assertFalse(client.get("/api/v1/crypto/overview")
+                         .get_json()["exportable"])
+        now = datetime.datetime(2026, 12, 2, tzinfo=datetime.timezone.utc)
+        save(None, None, "10.0.0.9", 8443, result(), now)
+        self.assertNotIn("data-export-button disabled",
+                         client.get("/crypto").get_data(as_text=True))
+        self.assertTrue(client.get("/api/v1/crypto/overview")
+                        .get_json()["exportable"])
+        for format in ("endpoints-csv", "xlsx", "cbom"):
+            answer = client.get("/api/v1/crypto/export?format=" + format)
+            self.assertEqual(answer.status_code, 200, format)
+        text = client.get("/api/v1/crypto/export?format=endpoints-csv") \
+            .get_data(as_text=True)
+        self.assertIn("10.0.0.9", text)
+
     def test_the_api_has_the_states(self):
         from mast.crypto.probe import save
         from mast.testsuite.unit.web_helpers import PASSWORD
@@ -619,8 +664,10 @@ class TestBulk(SqliteCase):
         self.assertEqual([n for n, _ in problems], [1, 2, 3, 4, 5, 6])
 
     def test_too_many_lines(self):
-        with self.assertRaises(registry.InvalidValue):
+        with self.assertRaises(bulk.BulkError) as caught:
             bulk.parse(listing(bulk.MAX_LINES + 1))
+        self.assertEqual(caught.exception.problems[0][0],
+                         bulk.MAX_LINES + 1)
 
     def test_500_targets_in_one_step(self):
         names = bulk.add_endpoints(listing())
@@ -746,6 +793,56 @@ class TestBulk(SqliteCase):
                 ("a:1", "endpoint", "10.0.0.1", {"port": 1}, ""),
                 ("b:2", "endpoint", "10.0.0.2", {"port": "x"}, "")])
         self.assertEqual(registry.list_targets("endpoint"), [])
+
+    def test_dry_run_equals_execution_for_every_kind_of_error(self):
+        registry.add("taken.example.com:443", "endpoint",
+                     "taken.example.com", {"port": 443})
+        registry.fleet_add("fleet.example.com:443", "endpoint")
+        long_host = ".".join(["a" * 60] * 4 + ["b" * 8])  # 252 characters
+        cases = {
+            "bad port": "10.0.0.1:99999\n",
+            "port not a number": "10.0.0.1:https\n",
+            "no port": "10.0.0.1\n",
+            "unclosed bracket": "[2001:db8::1:443\n",
+            "bracket on the wrong side": "2001:db8::1]:443\n",
+            "bad csv row": 'a.example.com,"443\n',
+            "empty host": ":443\n",
+            "name taken": "taken.example.com:443\n",
+            "fleet has the name": "fleet.example.com:443\n",
+            "generated name too long": long_host + ":65535\n",
+            "line twice": "10.0.0.1:443\n10.0.0.1:443\n",
+            "loopback": "127.0.0.1:443\n",
+            "empty file": "# nothing\n\n",
+            "too many lines": listing(bulk.MAX_LINES + 1),
+            "mixed": "10.0.0.1:443\nbad\n[::1:5\ntaken.example.com:443\n",
+        }
+        before = len(registry.list_targets())
+        for name, text in cases.items():
+            with self.subTest(case=name), mock.patch(
+                    "mast.crypto.probe.allowed_networks", return_value=[]):
+                errors = []
+                for dry in (True, False):
+                    with self.assertRaises(bulk.BulkError) as caught:
+                        bulk.add_endpoints(text, dry_run=dry)
+                    errors.append(caught.exception.problems)
+                self.assertEqual(errors[0], errors[1])
+                self.assertTrue(errors[0])
+                for number, why in errors[0]:
+                    self.assertIsInstance(number, int)
+                    self.assertTrue(why)
+        self.assertEqual(len(registry.list_targets()), before)
+        # the line of each error
+        with self.assertRaises(bulk.BulkError) as caught:
+            bulk.add_endpoints(cases["mixed"], dry_run=True)
+        self.assertEqual([n for n, _ in caught.exception.problems],
+                         [2, 3, 4])
+        # a good file: the same names, and only the real run writes
+        good = "10.0.0.1:443\n10.0.0.2:443\n"
+        self.assertEqual(bulk.add_endpoints(good, dry_run=True),
+                         ["10.0.0.1:443", "10.0.0.2:443"])
+        self.assertEqual(len(registry.list_targets()), before)
+        self.assertEqual(bulk.add_endpoints(good),
+                         ["10.0.0.1:443", "10.0.0.2:443"])
 
     def test_dry_run_and_real_run_refuse_the_same(self):
         text = listing(5) + "10.0.0.1:99999\n127.0.0.1:443\n"

@@ -18,7 +18,7 @@
             <li><a class="dropdown-item" href="/api/v1/crypto/export?format=endpoints-csv" download>TLS endpoints (csv)</a></li>
         </ul>
     </div>
-    <span class="small text-body-secondary{% if exportable %} d-none{% endif %}" data-export-why>No inventory to export yet: run the inventory first.</span>
+    <span class="small text-body-secondary{% if exportable %} d-none{% endif %}" data-export-why>Nothing to export yet: run the inventory or the TLS probe first.</span>
 {% endcall %}
 {{ ui.alerts(notice=false) }}
 

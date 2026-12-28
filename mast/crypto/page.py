@@ -163,6 +163,15 @@ def _names():
             if collector_of(t) is not None and _may_read(t.id)}
 
 
+def _has_probes():
+    """Whether the user may read a probe result (of a target, or of a
+    host:port that is no target): the export has rows for it even when
+    no snapshot worked."""
+    from mast.crypto.probe import latest_results
+    return any(item["target_id"] is None or _may_read(item["target_id"])
+               for item in latest_results())
+
+
 def _latest(session, ok=True):
     """The newest snapshot of each target that the user may read."""
     return {target: snapshot for target, snapshot in
@@ -290,7 +299,7 @@ def crypto_page():
     """
     from mast.jobs import db
     with db.session(write=False) as session:
-        exportable = bool(_latest(session))
+        exportable = bool(_latest(session)) or _has_probes()
     return flask.render_template("crypto.html", exportable=exportable)
 
 
@@ -524,7 +533,7 @@ def overview():
         "now": now.isoformat(), "appliances": rows, "expiring": expiring,
         "self_checks": posture.counts(checks),
         "schedules": schedules, "pqc": _readiness(appliances, latest),
-        "exportable": bool(latest),
+        "exportable": bool(latest) or _has_probes(),
         "may": {"run": may_run, "schedule": _may("core.add-schedule"),
                 "exceptions": _may(posture.MANAGE)}})
 

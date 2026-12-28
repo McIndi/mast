@@ -279,7 +279,7 @@ q("[data-run-daily]").addEventListener("click", async () => {
     }
 });
 
-// Export is offered once there is a snapshot that worked. The page starts
+// Export is offered once there is a snapshot that worked, or a probe result. The page starts
 // with the state of the server; each overview brings it up to date.
 function exportable(on) {
     q("[data-export-button]").disabled = !on;

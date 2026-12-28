@@ -105,7 +105,9 @@ def key_exchange_of(result):
         return UNKNOWN
     if any(offers.get(g) is True for g in HYBRID):
         return HYBRID_KEX
-    if any(offers.get(g) is None for g in HYBRID):
+    # A check that was not made (None) is not a refusal: unknown, never
+    # classical only. MLKEM768 is the pure group that the probe tries
+    if any(offers.get(g) is None for g in HYBRID + ("MLKEM768",)):
         return UNKNOWN
     if any(offers.get(g) is True for g in PURE):
         return ML_KEM_ONLY
