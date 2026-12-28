@@ -121,7 +121,7 @@ Two offers, one for each licence. Ask at: security@mcindi.com.
 
 LGPL-2.1 components (paramiko, libkeyutils, libcrypt): this is the written offer of LGPL-2.1 section 6c. For three years from the date of each release of MAST that carries one of them, McIndi Solutions, LLC will give anyone who asks, for a charge no higher than the cost of performing the distribution, the materials that section 6a of LGPL-2.1 names: "the complete corresponding machine-readable source code for the Library including whatever changes were used in the work" and, "if the work is an executable linked with the Library, with the complete machine-readable 'work that uses the Library', as object code and/or source code, so that the user can modify the Library and then relink to produce a modified executable containing the modified Library".
 
-LGPL-3.0 components (psycopg, psycopg-binary): McIndi Solutions, LLC will give anyone who asks the complete corresponding source of the component as that release of MAST ships it. This is a promise by McIndi, not an offer under a section of LGPL-3.0.
+LGPL-3.0 components (psycopg, psycopg-binary): For three years from the date of each release of MAST that carries one of them, McIndi Solutions, LLC will give anyone who asks, for a charge no higher than the cost of performing the distribution, the complete corresponding source of the component as that release of MAST ships it. This is a promise by McIndi, not an offer under a section of LGPL-3.0.
 
 ## Production on PostgreSQL
 
