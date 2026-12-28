@@ -20,7 +20,7 @@ version = "4.0.0"
 description = "MAST: the core of McIndi's Automated Solutions Tool"
 readme = "README.md"
 license = "BUSL-1.1"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/*"]
 authors = [
     { name = "Clifford Bressette", email = "cliffordbressette@mcindi.com" },
 ]
@@ -59,6 +59,10 @@ dependencies = [
     "requests>=2.25.0", "dulwich>=0.21.0",
     # The Windows service of mastd.
     "pywin32; sys_platform == 'win32'",
+    # CherryPy needs only tempora>=1.8. 5.13.0 ships no licence text and
+    # no licence metadata, so it is pinned to the last release that has
+    # both (see THIRD_PARTY_NOTICES.md). Lift the pin only with a review.
+    "tempora==5.12.0",
 ]
 
 [dependency-groups]

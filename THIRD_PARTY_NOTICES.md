@@ -1,0 +1,96 @@
+# Third-party notices
+
+MAST ships other people's software. This file lists the packages that needed a licence review, the libraries that one of them carries inside its wheel, and where to get the source of the LGPL parts. The full texts of the licences are in the folder `licenses/`.
+
+It covers the versions that `uv.lock` pins. A new version of a reviewed package needs a new review (see `tools/check_licenses.py`).
+
+The installers (the zip files) also carry the Python runtime and all packages. The full list of each zip, with versions and licences, is made by `tools/bundle_inventory.py` when a release is built. It is attached to the release next to each zip as `ZIPNAME_inventory.md`, and as the SBOM `ZIPNAME_sbom.cdx.json` of that zip.
+
+## Packages that needed a review
+
+Grant ruled on each of these on 2026-12-27. The entries are in `REVIEWED_PACKAGES` of `tools/check_licenses.py`.
+
+| Package | Version | Licence we use | Licence text | Source |
+|---|---|---|---|---|
+| CherryPy | 18.10.0 | BSD-3-Clause | `licenses/BSD-3-Clause-CherryPy.txt` | [cherrypy-18.10.0.tar.gz](https://files.pythonhosted.org/packages/93/e8/2f7ef142d1962d08a8885c4c9942212abecad6a80ccdd1620fd1f5c993fd/cherrypy-18.10.0.tar.gz) |
+| certifi | 2026.10.23 | MPL-2.0 | `licenses/MPL-2.0.txt` | [certifi-2026.10.23.tar.gz](https://files.pythonhosted.org/packages/fd/11/b524cbd9bbdaca58608e4cf4053fd463417549e1959fa8d3aa18319f9555/certifi-2026.10.23.tar.gz) |
+| dulwich | 1.2.21 | Apache-2.0 (our choice, see below) | `licenses/Apache-2.0.txt` | [dulwich-1.2.21.tar.gz](https://files.pythonhosted.org/packages/01/d1/01adf1db003374db4c2a70f7bae757ddfc39a33d9fb5ab765522b4d339e6/dulwich-1.2.21.tar.gz) |
+| paramiko | 5.1.0 | LGPL-2.1 | `licenses/LGPL-2.1.txt` | [paramiko-5.1.0.tar.gz](https://files.pythonhosted.org/packages/76/cb/b1fde76618d84b1acf54d3d03d2b833ba5878afd12b9899346cc080f209d/paramiko-5.1.0.tar.gz) |
+| psycopg | 3.3.9 | LGPL-3.0-only | `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` | [psycopg-3.3.9.tar.gz](https://files.pythonhosted.org/packages/b4/74/ff710399dfa9fe9b546c2f5a05ea2f9b9d1dc2145c0b59e53a3fa2013679/psycopg-3.3.9.tar.gz) |
+| psycopg-binary | 3.3.9 | LGPL-3.0-only, with the libraries below | `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` | [psycopg_c-3.3.9.tar.gz](https://files.pythonhosted.org/packages/bc/2b/09dece13af82681cad81a70d21da76ecf37bc280a15693a3fe966751649f/psycopg_c-3.3.9.tar.gz), and [the tag 3.3.9](https://github.com/psycopg/psycopg/tree/3.3.9) |
+
+certifi is MPL-2.0. MAST uses it as it comes from PyPI and does not change its files, so there is no MPL source of ours to publish.
+
+CherryPy 18.10.0 declares "Freely Distributable" as an old classifier. Its `LICENSE.md` at the tag `v18.10.0` is the BSD 3-clause text, and `licenses/BSD-3-Clause-CherryPy.txt` is that file.
+
+### dulwich: the licence that McIndi chooses
+
+dulwich 1.2.21 is offered under "Apache-2.0 OR GPL-2.0-or-later". McIndi chooses **Apache-2.0**.
+
+### tempora
+
+tempora 5.13.0 ships no licence text and no licence metadata. MAST pins tempora to 5.12.0 in `pyproject.toml` (CherryPy needs only 1.8 or later). tempora 5.12.0 declares Apache-2.0. Do not lift the pin without a licence review.
+
+## Libraries inside psycopg-binary 3.3.9
+
+The wheels of psycopg-binary carry copies of other projects' libraries. They are listed here for the wheels that the installers use (Python 3.15, one wheel for each platform). The versions of the libpq and OpenSSL are the ones that psycopg named in its build of 3.3.9, and the version strings in the files.
+
+### Linux x86_64 (`psycopg_binary.libs/`, built in the manylinux2014 image)
+
+| File | Library | Licence | Source |
+|---|---|---|---|
+| `libpq-*.so.5.18` | PostgreSQL libpq 18.6 | PostgreSQL License | https://www.postgresql.org/ftp/source/v18.6/ |
+| `libssl-*.so.3`, `libcrypto-*.so.3` | OpenSSL 3.5.9 | Apache-2.0 | https://github.com/openssl/openssl/releases/tag/openssl-3.5.9 |
+| `libkrb5-*.so.3.3`, `libk5crypto-*.so.3.1`, `libgssapi_krb5-*.so.2.2`, `libkrb5support-*.so.0.1`, `libcom_err-*.so.3.0` | MIT Kerberos 5 1.22.2 | MIT-style (the krb5 licence) | https://kerberos.org/dist/krb5/1.22/krb5-1.22.2.tar.gz |
+| `libcom_err-*.so.2.1` | libcom_err of e2fsprogs (CentOS 7) | MIT | CentOS 7 source package e2fsprogs |
+| `libldap-*.so.2.0.200`, `liblber-*.so.2.0.200` | OpenLDAP 2.6.16 | OpenLDAP Public License 2.8 | https://www.openldap.org/software/download/OpenLDAP/openldap-release/ |
+| `libsasl2-*.so.3.0.0` | Cyrus SASL 2.1.26 (CentOS 7) | BSD-style (CMU) | CentOS 7 source package cyrus-sasl |
+| `libkeyutils-*.so.1.5` | keyutils 1.5.8 (keyutils-libs-1.5.8-3.el7) | **LGPL-2.1-or-later** | keyutils-1.5.8-3.el7.src.rpm (see below) |
+| `libcrypt-*.so.1` | libxcrypt 4.5.2 (inferred, see below) | **LGPL-2.1-or-later** | libxcrypt-4.5.2.tar.xz (see below) |
+
+Evidence for the two LGPL libraries, one line each:
+
+- libkeyutils 1.5.8: inferred from the version string `keyutils-1.5.8` in the `.so` and from the yum install of `keyutils-libs` in the build of psycopg 3.3.9 on the manylinux2014 image (CentOS 7, where 1.5.8-3.el7 is the only build of 1.5.8).
+- libcrypt (libxcrypt) 4.5.2: **inferred, not verified**. The file has no libxcrypt version string. The evidence is the manylinux2014 image pin of cibuildwheel 4.2.0 (2026.08.04-1), which builds libxcrypt 4.5.2 from source, and the clang 22.1.8 string of that image in the `.so`. The check in the release only detects a change of that build image, not the version of the library.
+
+The release build compares these strings with `sbom/bundled-libs.json` and fails if a new build of psycopg-binary changes them. The longer account: the string `keyutils-1.5.8` is in the file `libkeyutils`, and `psycopg/tools/ci/build_libpq.sh` at the tag 3.3.9 installs `keyutils-libs-devel` with yum in the manylinux2014 image (CentOS 7), where 1.5.8-3.el7 is the only build of 1.5.8. The pypa/manylinux image that cibuildwheel 4.2.0 pins for manylinux2014 (2026.08.04-1) builds libxcrypt 4.5.2 from source; `libcrypt` carries the clang 22.1.8 string of that image. These versions were not compared with a build log of psycopg, and the version of libxcrypt stays inferred.
+
+### macOS arm64 and x86_64 (`psycopg_binary/.dylibs/`)
+
+| File | Library | Licence |
+|---|---|---|
+| `libpq.5.dylib` | PostgreSQL libpq 18.6 | PostgreSQL License |
+| `libssl.3.dylib`, `libcrypto.3.dylib` | OpenSSL 3.5.9 | Apache-2.0 |
+| `libkrb5.3.3.dylib`, `libk5crypto.3.1.dylib`, `libgssapi_krb5.2.2.dylib`, `libkrb5support.1.1.dylib`, `libcom_err.3.0.dylib` | MIT Kerberos 5 1.22.2 | MIT-style (the krb5 licence) |
+| `libldap.2.dylib`, `liblber.2.dylib` | OpenLDAP 2.6.16 | OpenLDAP Public License 2.8 |
+
+### Windows x86_64 (`psycopg_binary.libs/`, DLLs from vcpkg)
+
+| File | Library | Licence |
+|---|---|---|
+| `libpq-*.dll` | PostgreSQL libpq 18.4 | PostgreSQL License |
+| `libssl-3-x64-*.dll`, `libcrypto-3-x64-*.dll` | OpenSSL 3.6.5 | Apache-2.0 |
+
+The versions of the Windows DLLs are the product versions in the files.
+
+## LGPL parts: how to replace them, and where the source is
+
+Every LGPL part of MAST is a separate file that you can replace.
+
+- paramiko, psycopg and psycopg-binary are normal packages in the folder `python/VERSION/Lib/site-packages` (Windows) or `python/VERSION/lib/pythonX.Y/site-packages` (Linux and macOS). The install guide has the steps to replace them.
+- libkeyutils and libcrypt are plain files in `psycopg_binary.libs/`. A build of the same library with the same file name can replace each one. `psycopg[c]` with the libpq of your system makes `psycopg_binary` unnecessary.
+
+The source of the two Linux libraries is attached to each release of MAST that has a Linux installer, as these files:
+
+- `keyutils-1.5.8-3.el7.src.rpm` (sha256 `eff16e16f707fd28436afe4cf7b7c2e34b9f827e7f6beacf3c6eecbf74e9f850`)
+- `libxcrypt-4.5.2.tar.xz` (sha256 `71513a31c01a428bccd5367a32fd95f115d6dac50fb5b60c779d5c7942aec071`)
+
+The source of paramiko and psycopg is in the links of the table above.
+
+### Written offer
+
+For three years from the date of each release of MAST that carries an LGPL library, McIndi Solutions, LLC will give anyone who asks the complete source of that library, in the version that the release ships, for a charge no higher than the cost of the copy. Ask at: REPLACE-WITH-CONTACT.
+
+## Production on PostgreSQL
+
+The documentation of psycopg advises `psycopg[c]` or the libpq of your system for production, not `psycopg-binary`: the libpq and OpenSSL inside the binary wheel get no operating system security updates. MAST ships `psycopg[binary]` in this release.

@@ -1,10 +1,15 @@
 name: audit
 
 # Checks every package in uv.lock for known vulnerabilities with
-# pip-audit, and makes the report and a software bill of materials
-# (SBOM, CycloneDX) of those packages. A known vulnerability fails the
+# pip-audit, and makes the report. A known vulnerability fails the
 # check, and so stops a release. It runs each week too, because a
 # package that did not change can get a known vulnerability.
+#
+# The sbom job builds the wheel, installs it with its locked runtime
+# packages, and makes the software bill of materials (SBOM, CycloneDX
+# 1.6 JSON) of that environment. It checks the licence of each package
+# against the licence policy. On a pull request this is a dry run: no
+# release is made, and the check only reports.
 on:
   # main is the 4.x line and version_3 is the 3.x line.
   push:
@@ -57,7 +62,6 @@ jobs:
           set +e
           audit -f json -o pip-audit.json
           status=$?
-          audit -f cyclonedx-json -o sbom.cdx.json
           if [ "$status" -eq 0 ]; then
             echo "No known vulnerabilities in the $(wc -l < requirements.txt) packages of uv.lock." \
               | tee -a "$GITHUB_STEP_SUMMARY"
@@ -70,7 +74,78 @@ jobs:
         with:
           # release.yml downloads the artifact named audit.
           name: audit${{ matrix.ref && format('-{0}', matrix.ref) || '' }}
-          path: |
-            pip-audit.json
-            sbom.cdx.json
+          path: pip-audit.json
           if-no-files-found: error
+
+  # The SBOM of the wheel that MAST ships and the runtime packages that
+  # uv.lock pins for it, as installed. The weekly run skips it: it does
+  # not change what is known about a package.
+  sbom:
+    name: sbom (${{ matrix.os }})
+    if: github.event_name != 'schedule'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # A few packages exist on one platform only (pywin32 on Windows),
+        # so the licences are checked on each. The release attaches the
+        # SBOM of Linux, as the inventory of the wheel. The SBOM of each
+        # installer comes from tools/bundle_inventory.py (see release.yml).
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.15"
+      - name: Install the wheel and its locked runtime packages
+        run: |
+          uv build --wheel -o wheel
+          uv export --locked --no-hashes --no-emit-project --no-dev -q -o requirements.txt
+          uv venv sbom-env
+          if [ "$RUNNER_OS" = "Windows" ]; then py=sbom-env/Scripts/python.exe; else py=sbom-env/bin/python; fi
+          echo "PY=$py" >> "$GITHUB_ENV"
+          # The lock names every version, so uv resolves nothing here.
+          uv pip install --python "$py" --no-deps -r requirements.txt wheel/*.whl
+      # cyclonedx-py is pinned by the commit of its tag v9.0.2. Its own
+      # packages are pinned with exact versions and hashes in
+      # tools/cyclonedx-py-constraints.txt, which pip checks: a changed file
+      # fails the step. (uv tool run does not check hashes, so the tool is
+      # installed in its own environment.)
+      - name: Make the SBOM
+        run: |
+          uv venv cdx-env
+          # The interpreter and the scripts of a venv have other names on Windows
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cdx_py=cdx-env/Scripts/python.exe; cdx_tool=cdx-env/Scripts/cyclonedx-py.exe
+          else
+            cdx_py=cdx-env/bin/python; cdx_tool=cdx-env/bin/cyclonedx-py
+          fi
+          uv pip install --python "$cdx_py" --require-hashes --no-deps -r tools/cyclonedx-py-constraints.txt
+          uv pip install --python "$cdx_py" --no-deps git+https://github.com/CycloneDX/cyclonedx-python@3a21961891a354b4d5657b3503e48bb4054ef1b1
+          "$cdx_tool" environment "$PY" --pyproject pyproject.toml \
+            --sv 1.6 --of JSON --mc-type application --output-reproducible \
+            -o sbom.cdx.json
+          "$PY" -c "import json; d = json.load(open('sbom.cdx.json')); print(d['specVersion'], len(d['components']), 'components')"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # release.yml downloads the artifact sbom-ubuntu-latest.
+          name: sbom-${{ matrix.os }}
+          path: sbom.cdx.json
+          if-no-files-found: error
+      # The licence policy fails closed: a package with a licence that is
+      # not on the allow list, and not reviewed, stops a release. Before a
+      # release, the check only reports, so that a review entry can be
+      # made. It checks the packages that the SBOM lists, as installed.
+      - name: Check the licences
+        continue-on-error: ${{ github.ref_type != 'tag' }}
+        run: |
+          set +e
+          "$PY" tools/check_licenses.py | tee licences.txt
+          status=${PIPESTATUS[0]}
+          { echo '```'; cat licences.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

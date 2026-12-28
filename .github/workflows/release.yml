@@ -3,9 +3,12 @@ name: release
 # Builds the MAST installers when a version tag is pushed, and attaches them
 # to a published GitHub release. The installers are only built if the unit and
 # integration tests pass for the tagged commit, and if no package of uv.lock
-# has a known vulnerability. The release also gets the report of that check
-# and a software bill of materials (SBOM) of the packages, and each
-# installer and image an attestation of its build and of its SBOM.
+# has a known vulnerability, and if each package of the wheel has an
+# accepted licence. The release also gets the report of the vulnerability
+# check and a software bill of materials (SBOM) of the wheel and its runtime
+# packages (the wheel inventory). Each installer has its own SBOM, made from
+# the zip itself (tools/bundle_inventory.py), an attestation of its build and
+# an attestation of its own SBOM. Each image has an attestation of its build.
 
 on:
   push:
@@ -55,6 +58,46 @@ jobs:
           # same line, not since a release of the other line.
           previous=$(git describe --tags --abbrev=0 --match "$line" --exclude '*-*' "$GITHUB_SHA^" 2>/dev/null || true)
           echo "notes_start=$previous" >> "$GITHUB_OUTPUT"
+
+  # Checks what a release must ship before anything is published, and
+  # before the images, the attestations and the GitHub release, which all
+  # need this job. It checks out the tag, fetches the source of the LGPL
+  # libraries of the Linux installer and checks their sha256 in
+  # sbom/bundled-libs.json (it fails if a host is down or a hash differs: no
+  # other copy is used), and refuses a tag while THIRD_PARTY_NOTICES.md
+  # still has the placeholder of the contact of the written offer.
+  sources:
+    needs: line
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Refuse the placeholder of the contact
+        run: |
+          if grep -n "REPLACE-WITH-CONTACT" THIRD_PARTY_NOTICES.md; then
+            echo "::error::THIRD_PARTY_NOTICES.md still has REPLACE-WITH-CONTACT. Put the contact of the written offer there before the tag."
+            exit 1
+          fi
+      - name: Fetch the source of the LGPL libraries and check it
+        run: |
+          mkdir lgpl-sources
+          python3 - <<'PY'
+          import hashlib, json, urllib.request
+          data = json.load(open("sbom/bundled-libs.json"))
+          for item in data["lgpl_sources"].values():
+              body = urllib.request.urlopen(item["url"], timeout=60).read()
+              if hashlib.sha256(body).hexdigest() != item["sha256"]:
+                  raise SystemExit(f"{item['file']}: the checksum is not the one of sbom/bundled-libs.json")
+              open("lgpl-sources/" + item["file"], "wb").write(body)
+              print(item["file"], "ok")
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lgpl-sources
+          path: lgpl-sources
+          if-no-files-found: error
 
   tests:
     needs: line
@@ -257,6 +300,13 @@ jobs:
             }
           }
 
+      # The parts of each installer with their licences, and an SBOM for
+      # each zip. It fails if a package of a zip has a licence that is not
+      # accepted, or a library that sbom/bundled-libs.json does not list.
+      - name: Inventory the installers
+        shell: bash
+        run: python tools/bundle_inventory.py --strict --out inventory dist/*.zip
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-${{ matrix.os }}
@@ -265,13 +315,19 @@ jobs:
           # The archive is already compressed.
           compression-level: 0
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inventory-${{ matrix.os }}
+          path: inventory
+          if-no-files-found: error
+
   # The images of MAST (files/container) on GHCR, one for each bundle:
   # VERSION is core with both plugins; VERSION-core, VERSION-linux and
   # VERSION-datapower the others. latest follows the full bundle of the
   # newest release of the line. Each image gets an attestation of where
   # it was built (SLSA provenance), kept in GHCR next to it.
   images:
-    needs: [line, build]
+    needs: [line, build, sources]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     strategy:
@@ -339,8 +395,61 @@ jobs:
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
+  # Each installer gets an attestation that its own SBOM lists its parts (the
+  # SBOM of one platform and one bundle does not list the parts of another).
+  # Check one with: gh attestation verify FILE -R OWNER/mast
+  attest-sbom:
+    needs: [build, sources]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
+        bundle: [full, core, linux, datapower]
+    name: attest SBOM (${{ matrix.os }}, ${{ matrix.bundle }})
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-${{ matrix.os }}
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: inventory-${{ matrix.os }}
+          path: inventory
+      - name: Pick the installer and its SBOM
+        id: pick
+        env:
+          BUNDLE: ${{ matrix.bundle }}
+        run: |
+          zip=""
+          for f in dist/*.zip; do
+            case "$f" in
+              *_core_py*) b=core ;;
+              *_linux_py*) b=linux ;;
+              *_datapower_py*) b=datapower ;;
+              *) b=full ;;
+            esac
+            if [ "$b" = "$BUNDLE" ]; then zip="$f"; fi
+          done
+          test -n "$zip"
+          sbom="inventory/$(basename "$zip" .zip)_sbom.cdx.json"
+          test -f "$sbom"
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+          echo "sbom=$sbom" >> "$GITHUB_OUTPUT"
+      - name: Attest the SBOM of the installer
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.pick.outputs.zip }}
+          sbom-path: ${{ steps.pick.outputs.sbom }}
+
   release:
-    needs: [line, build]
+    needs: [line, build, attest-sbom, sources]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -358,18 +467,26 @@ jobs:
         with:
           name: audit
           path: audit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom-ubuntu-latest
+          path: sbom
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lgpl-sources
+          path: lgpl-sources
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: inventory
+          pattern: inventory-*
+          merge-multiple: true
       # Each installer gets an attestation of where it was built (SLSA
-      # provenance), and one that the SBOM lists its packages. Check one
-      # with: gh attestation verify FILE -R OWNER/mast
+      # provenance). The attestation of its own SBOM is in the job
+      # attest-sbom. Check one with: gh attestation verify FILE -R OWNER/mast
       - name: Attest where the installers were built
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/*.zip
-      - name: Attest the SBOM of the installers
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: dist/*.zip
-          sbom-path: audit/sbom.cdx.json
       - name: Publish a release with the installers
         env:
           GH_TOKEN: ${{ github.token }}
@@ -379,9 +496,18 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           cp audit/pip-audit.json "dist/MAST-${version}_pip-audit.json"
-          cp audit/sbom.cdx.json "dist/MAST-${version}_sbom.cdx.json"
+          # The SBOM of the wheel and its runtime packages
+          cp sbom/sbom.cdx.json "dist/MAST-${version}_wheel_sbom.cdx.json"
+          # The SBOM and the inventory of each installer
+          cp inventory/*_sbom.cdx.json inventory/*_inventory.md dist/
+          # The source of the LGPL libraries in the Linux installer, which
+          # the job sources fetched and checked. The licence of those
+          # libraries (LGPL) needs the source to be available for at least 3
+          # years: keep each release of the bundles and its attached files
+          # for at least 3 years, and never delete a release of the bundles.
+          cp lgpl-sources/* dist/
           ls -l dist
-          (cd dist && sha256sum *.zip *.json > SHA256SUMS)
+          (cd dist && sha256sum *.zip *.json *.md *.src.rpm *.tar.xz > SHA256SUMS)
           flags=("--latest=$LATEST")
           case "$GITHUB_REF_NAME" in *-*) flags=(--prerelease --latest=false) ;; esac
           if [ -n "$NOTES_START" ]; then flags+=(--notes-start-tag "$NOTES_START"); fi
