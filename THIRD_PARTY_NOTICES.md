@@ -103,12 +103,12 @@ The LGPL gives you the rights in each component. McIndi gives you the right to r
 
 ## LGPL parts: how to replace them, and where the source is
 
-Every LGPL part of MAST is a separate file that you can replace.
+Every LGPL part of MAST is a separate file. You can replace it with a modified build of the same library that is interface-compatible with the version shipped.
 
-- paramiko, psycopg and psycopg-binary are normal packages in the folder `python/VERSION/Lib/site-packages` (Windows) or `python/VERSION/lib/pythonX.Y/site-packages` (Linux and macOS). The install guide has the steps to replace them.
-- libkeyutils and libcrypt are plain files in `psycopg_binary.libs/`. A build of the same library with the same file name can replace each one. `psycopg[c]` with the libpq of your system makes `psycopg_binary` unnecessary.
+- paramiko, psycopg and psycopg-binary are normal packages in the folder `python/VERSION/Lib/site-packages` (Windows) or `python/VERSION/lib/pythonX.Y/site-packages` (Linux and macOS). The install guide has the steps. The package that you install must be a build of the same library that is interface-compatible with the version shipped.
+- libkeyutils and libcrypt are plain files in `psycopg_binary.libs/`. A modified build of the same library that is interface-compatible with the version shipped can replace each one. The same file name is not enough: the build must be compatible. `psycopg[c]` with the libpq of your system makes `psycopg_binary` unnecessary.
 
-The source of the two Linux libraries is attached to each release of MAST that has a Linux installer, as these files:
+The source of the two Linux libraries (the version of libxcrypt, 4.5.2, is inferred, see above) is attached to each release of MAST that has a Linux installer, as these files:
 
 - `keyutils-1.5.8-3.el7.src.rpm` (sha256 `eff16e16f707fd28436afe4cf7b7c2e34b9f827e7f6beacf3c6eecbf74e9f850`)
 - `libxcrypt-4.5.2.tar.xz` (sha256 `71513a31c01a428bccd5367a32fd95f115d6dac50fb5b60c779d5c7942aec071`)
@@ -117,7 +117,11 @@ The source of paramiko and psycopg is in the links of the table above.
 
 ### Written offer
 
-For three years from the date of each release of MAST that carries an LGPL component, McIndi Solutions, LLC will give anyone who asks, for a charge no higher than the cost of performing the distribution, the complete corresponding source of each LGPL component as that release ships it. For the components under LGPL-2.1 (paramiko, libkeyutils, libcrypt) this includes the materials that section 6a of LGPL-2.1 names: "the complete corresponding machine-readable source code for the Library including whatever changes were used in the work" and, "if the work is an executable linked with the Library, with the complete machine-readable 'work that uses the Library', as object code and/or source code, so that the user can modify the Library and then relink to produce a modified executable containing the modified Library". Ask at: security@mcindi.com.
+Two offers, one for each licence. Ask at: security@mcindi.com.
+
+LGPL-2.1 components (paramiko, libkeyutils, libcrypt): this is the written offer of LGPL-2.1 section 6c. For three years from the date of each release of MAST that carries one of them, McIndi Solutions, LLC will give anyone who asks, for a charge no higher than the cost of performing the distribution, the materials that section 6a of LGPL-2.1 names: "the complete corresponding machine-readable source code for the Library including whatever changes were used in the work" and, "if the work is an executable linked with the Library, with the complete machine-readable 'work that uses the Library', as object code and/or source code, so that the user can modify the Library and then relink to produce a modified executable containing the modified Library".
+
+LGPL-3.0 components (psycopg, psycopg-binary): McIndi Solutions, LLC will give anyone who asks the complete corresponding source of the component as that release of MAST ships it. This is a promise by McIndi, not an offer under a section of LGPL-3.0.
 
 ## Production on PostgreSQL
 

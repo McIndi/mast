@@ -156,7 +156,8 @@ carries. Run pip with the Python of the installation (on Windows,
     :::bash
     ./mast-python -m pip install --force-reinstall --no-deps paramiko==VERSION
 
-* **psycopg or paramiko**: install the version that you want, as above.
+* **psycopg or paramiko**: install a build of the same library that is
+  interface-compatible with the version shipped, as above.
   On a computer with no internet access, download the wheel elsewhere
   (`pip download --no-deps`) and give the file to pip.
 * **psycopg-binary**: for production on PostgreSQL, use the libpq of your
@@ -170,9 +171,10 @@ carries. Run pip with the Python of the installation (on Windows,
         ./mast-python -m pip install "psycopg[c]==VERSION"
 
 * **A library inside psycopg-binary on Linux**: the libraries are plain
-  files in `psycopg_binary.libs` of the `site-packages` folder. A build
-  of the same library, with the same file name (the name has a hash in
-  it), can replace the file.
+  files in `psycopg_binary.libs` of the `site-packages` folder. A modified
+  build of the same library that is interface-compatible with the version
+  shipped can replace the file. The same file name is not enough: the
+  build must be compatible.
 
 A change like this is yours: MAST tests the versions of `uv.lock`.
 
