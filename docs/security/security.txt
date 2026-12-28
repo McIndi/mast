@@ -1,9 +1,8 @@
 # DRAFT security.txt (RFC 9116) for the MAST website.
-# Publish it at https://<site>/.well-known/security.txt once the Canonical
-# line has the real site. Do not publish it with a REPLACE-WITH placeholder. Expires must be less
+# Publish it at the Canonical URL below. Expires must be less
 # than a year ahead: renew it before that date.
 Contact: mailto:security@mcindi.com
 Expires: 2027-12-31T23:59:59Z
 Policy: https://github.com/McIndi/mast/blob/main/SECURITY.md
 Preferred-Languages: en
-Canonical: https://REPLACE-WITH-SITE/.well-known/security.txt
+Canonical: https://www.mcindi.com/.well-known/security.txt
