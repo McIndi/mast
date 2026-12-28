@@ -73,6 +73,30 @@ The release build compares these strings with `sbom/bundled-libs.json` and fails
 
 The versions of the Windows DLLs are the product versions in the files.
 
+## Your rights to the LGPL parts
+
+These components are under the GNU Lesser General Public License (LGPL). Each is a separate work with its own licence from its authors:
+
+| Component | Licence | Text |
+|---|---|---|
+| paramiko 5.1.0 | LGPL-2.1 | `licenses/LGPL-2.1.txt` |
+| psycopg 3.3.9 | LGPL-3.0-only | `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` |
+| psycopg-binary 3.3.9 | LGPL-3.0-only | `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` |
+| libkeyutils 1.5.8 (Linux installers) | LGPL-2.1-or-later | `licenses/LGPL-2.1.txt` |
+| libcrypt, libxcrypt 4.5.2 (Linux installers) | LGPL-2.1-or-later | `licenses/LGPL-2.1.txt` |
+
+These are the only LGPL components that the review found. The inventory of each installer (`ZIPNAME_inventory.md`) lists every package with its licence.
+
+The LICENSE file of MAST covers MAST only. It does not cover these components. You have the rights below to each of them whatever licence you hold for MAST: the Business Source License in the `LICENSE` file, or a commercial licence.
+
+- You may modify the component for your own use and run your modified version in MAST. LGPL-2.1 section 6 (paramiko, libkeyutils, libcrypt) and LGPL-3.0 section 4 (psycopg, psycopg-binary) require that the terms under which MAST is given to you permit this.
+- You may reverse engineer MAST for debugging such modifications. The same two sections require that the terms permit it. This right is for that purpose only.
+- You may relink or recombine MAST with your modified version. The installers do it with a suitable shared library mechanism (LGPL-2.1 section 6b, LGPL-3.0 section 4d1): the components are separate files that MAST loads at run time and that you can replace. "Replacing a library" in the installation guide has the steps.
+- You may get the complete source of each component. The links above and the files attached to each release give it. The written offer below (LGPL-2.1 section 6c) covers the two Linux libraries and the others.
+- LGPL-2.1 section 6 and LGPL-3.0 section 4a require MAST to tell you that these components are in MAST and are under the LGPL, and to give you their licence texts. This section and the folder `licenses/` do that.
+
+These rights come from the LGPL, not from the MAST licence. Ask us if anything is unclear: security@mcindi.com.
+
 ## LGPL parts: how to replace them, and where the source is
 
 Every LGPL part of MAST is a separate file that you can replace.
