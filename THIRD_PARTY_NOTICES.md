@@ -89,7 +89,7 @@ The source of paramiko and psycopg is in the links of the table above.
 
 ### Written offer
 
-For three years from the date of each release of MAST that carries an LGPL library, McIndi Solutions, LLC will give anyone who asks the complete source of that library, in the version that the release ships, for a charge no higher than the cost of the copy. Ask at: REPLACE-WITH-CONTACT.
+For three years from the date of each release of MAST that carries an LGPL library, McIndi Solutions, LLC will give anyone who asks the complete source of that library, in the version that the release ships, for a charge no higher than the cost of the copy. Ask at: security@mcindi.com.
 
 ## Production on PostgreSQL
 

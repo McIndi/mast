@@ -681,9 +681,10 @@ candidate). The release workflow refuses a tag that does not match the
 version. Keep each release and the files attached to it (the installers
 and the source of their LGPL libraries) for at least 3 years, and never
 delete one: the written offer of `THIRD_PARTY_NOTICES.md` depends on
-them. Before the tag, put the contact of the written offer in
-`THIRD_PARTY_NOTICES.md` (it has the placeholder `REPLACE-WITH-CONTACT`):
-the release workflow refuses a tag while the placeholder is there. When
+them. The contact of the written offer, security@mcindi.com, is in
+`THIRD_PARTY_NOTICES.md`: the release workflow refuses a tag if the
+placeholder `REPLACE-WITH-CONTACT` comes back there or in
+`docs/security/security.txt`. When
 `psycopg-binary` changes version, the build fails until
 `sbom/bundled-libs.json` and the notices are reviewed for it. (The versions of MAST 3.x, on the branch `version_3`, follow the
 Python of the installer, such as 3.15.2.1.)
