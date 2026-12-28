@@ -126,18 +126,22 @@ with `-R McIndi/mast3`.
 
 Parts of MAST are under the LGPL: paramiko (LGPL-2.1-or-later), psycopg and
 psycopg-binary (LGPL-3.0-only), and, in the Linux installers, libkeyutils
-and libcrypt (LGPL-2.1-or-later). You have these rights to them whatever
-licence you hold for MAST (the Business Source License of the `LICENSE`
-file, or a commercial licence). The `LICENSE` file of MAST covers MAST
-only.
+(LGPL-2.0-or-later upstream, used by MAST under LGPL-2.1) and libcrypt
+(libxcrypt 4.5.2, the version is inferred; LGPL-2.1-or-later). You have
+these rights to them whatever licence you hold for MAST (the Business
+Source License of the `LICENSE` file, or a commercial licence). The
+`LICENSE` file of MAST covers MAST only. `licenses/LGPL-2.1.txt` is the
+text that ships for the libraries used under LGPL-2.1.
 
-* You may modify these libraries for your own use, replace them in the
-  installation, and run MAST with your version (LGPL-2.1 section 6,
-  LGPL-3.0 section 4).
-* You may reverse engineer MAST for the purpose of debugging such
-  modifications (the same sections).
-* You may get the complete source of each library (`THIRD_PARTY_NOTICES.md`
-  has the links and the written offer).
+* LGPL-2.1 section 6 (paramiko, libkeyutils, libcrypt) requires that the
+  terms "permit modification of the work for the customer's own use and
+  reverse engineering for debugging such modifications".
+* LGPL-3.0 section 4 (psycopg, psycopg-binary) requires terms that
+  "effectively do not restrict modification of the portions of the
+  Library contained in the Combined Work and reverse engineering for
+  debugging such modifications".
+* You may get the complete corresponding source of each library
+  (`THIRD_PARTY_NOTICES.md` has the links and the written offer).
 
 The LGPL gives you the rights in each library. McIndi gives you the right
 to reverse engineer MAST for that debugging, because the LGPL requires it,
