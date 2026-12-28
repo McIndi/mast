@@ -81,6 +81,12 @@ _TIERS = {
         "test_mast_crypto_endpoint": "component",
         "test_mast_crypto_listening": "unit",
         "test_mast_crypto_probe": "component",
+        "test_mast_crypto_probe_ciphers": {
+            "TestSyntheticHandshakes": "unit",
+            "TestLoopbackServer": "component",
+            "TestCBOM": "component",
+            "TestStatusEndToEnd": "component",
+        },
         "test_mast_crypto_records": "component",
         "test_mast_crypto_rules": "component",
         "test_mast_daemon_program": "unit",

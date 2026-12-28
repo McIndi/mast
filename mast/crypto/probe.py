@@ -48,6 +48,7 @@ import ipaddress
 import socket
 import ssl
 import sys
+import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -245,92 +246,156 @@ def _suite_context(version, suites):
     return context
 
 
-# A server that has nothing to offer from the list answers with an alert,
-# or closes the connection
-_REFUSED = (ssl.SSLError, ConnectionResetError, ConnectionAbortedError,
-            BrokenPipeError)
+# What a server that has no suite of the list to pick says: a TLS alert
+# (handshake_failure, protocol_version, insufficient_security). A closed
+# connection, a reset and a timeout could be a refusal, a firewall or a
+# crash: they say nothing about the suites.
+_REFUSAL_ALERTS = ("HANDSHAKE_FAILURE", "PROTOCOL_VERSION",
+                   "INSUFFICIENT_SECURITY")
+
+
+def is_refusal(exc):
+    """Whether `exc` (from a handshake) is a TLS alert of the server
+    that says it has no version or suite to pick. Nothing else is: not
+    an error of the local setup, not a reset or a timeout."""
+    if not isinstance(exc, ssl.SSLError) or isinstance(
+            exc, (ssl.SSLEOFError, ssl.SSLZeroReturnError)):
+        return False
+    text = str(exc).upper()
+    return "ALERT" in text and any(w in text for w in _REFUSAL_ALERTS)
+
+
+def _suites_of(accepted, unknown, candidates, handshakes, note=None,
+               status=None):
+    """The result for one version. `status` is `complete` (each suite is
+    in `accepted` or was refused by the server), `refused` (the server
+    refused the version or every suite), `partial` (some suites are
+    unknown) or `unknown` (none could be tried). `candidates` is the
+    number of suites in the sweep, so that "tested" is
+    `candidates - len(unknown)`."""
+    if status is None:
+        if unknown:
+            status = "partial" if accepted or handshakes else "unknown"
+            if not accepted and len(unknown) == candidates:
+                status = "unknown"
+        else:
+            status = "complete" if accepted else "refused"
+    return {"status": status, "accepted": list(accepted),
+            "unknown": list(unknown),
+            "complete": status in ("complete", "refused"),
+            "candidates": candidates, "note": note,
+            "handshakes": handshakes}
 
 
 def probe_ciphers(host, port, version, timeout=10, server_name=None,
-                  address=None, known=None, limit=None):
+                  address=None, known=None, limit=None, deadline=None):
     """
     _function_: `mast.crypto.probe.probe_ciphers(host, port, version,
     timeout=10, server_name=None, address=None, known=None,
-    limit=None)`
+    limit=None, deadline=None)`
 
     Every cipher suite that the port accepts on `version` (an
     `ssl.TLSVersion`). The port has to accept the version: this does
     not check it. A handshake offers all the suites that are left, and
     the server picks one; the suite that it picks is accepted, and is
-    taken from the list for the next handshake, until the server has
-    none to pick. That is one handshake for each accepted suite, and one
-    more that fails, in place of one for each suite that OpenSSL has
-    (27 for TLS 1.0 and 1.1, 89 for TLS 1.2, with OpenSSL 3.5).
+    taken from the list for the next handshake, until the server answers
+    with an alert that it has none to pick. That is one handshake for
+    each accepted suite, and one more that fails, in place of one for
+    each suite that OpenSSL has (27 for TLS 1.0 and 1.1, 89 for TLS 1.2,
+    with OpenSSL 3.5; not the PSK and SRP suites).
 
     `known` is the suite that an earlier handshake of this version
     negotiated, if any. `limit` is the most handshakes (default: one for
-    each candidate and one more).
+    each candidate and one more). `deadline` is the time
+    (`time.monotonic`) after which no handshake starts and the suites
+    that are left are unknown.
 
-    Returns `{accepted, unknown, complete, note, handshakes}`:
-    `accepted` is the suites that the server picked, in the order that it
-    picked them (OpenSSL names; the IANA names for TLS 1.3); `unknown`
-    is the suites that could not be tried (never counted as refused);
-    `complete` is true when each suite is either in `accepted` or was
-    refused. On a Python without `SSLContext.set_ciphersuites`, the TLS
-    1.3 suites cannot be chosen: only `known` is accepted, and the other
-    four are unknown.
+    Returns `{status, accepted, unknown, complete, candidates, note,
+    handshakes}`: `accepted` is the suites that the server picked, in the
+    order that it picked them (OpenSSL names; the IANA names for TLS
+    1.3); `unknown` is the suites that could not be tried; `status` is
+    `complete` (each suite is accepted or was refused by an alert),
+    `refused` (an alert for the first list, and nothing accepted),
+    `partial` or `unknown` (see `_suites_of`); `complete` is true for
+    `complete` and `refused` only. A timeout, a reset or a close
+    without an alert, an error of the local setup and the deadline leave
+    the suites unknown: never refused, never complete. On a Python
+    without `SSLContext.set_ciphersuites`, the TLS 1.3 suites cannot be
+    chosen: only `known` is accepted, and the other four are unknown.
     """
     name = server_name or _server_name(host)
-    if version == _V.TLSv1_3:
-        left = list(SUITES_13)
-        if not _can_choose_suites():
-            return {"accepted": [known] if known else [],
-                    "unknown": [s for s in left if s != known],
-                    "complete": False, "note": NO_SUITES, "handshakes": 0}
-    else:
-        left = candidate_suites(version)
-    limit = limit or len(left) + 1
-    found = {"accepted": [], "unknown": [], "complete": True, "note": None,
-             "handshakes": 0}
-    while left and found["handshakes"] < limit:
-        found["handshakes"] += 1
+    try:
+        left = list(SUITES_13) if version == _V.TLSv1_3 \
+            else candidate_suites(version)
+    except (ssl.SSLError, ValueError, LookupError) as exc:
+        return _suites_of((), (), 0, 0, "cannot make the list of suites: "
+                          + _error(exc), "unknown")
+    total = len(left)
+    if version == _V.TLSv1_3 and not _can_choose_suites():
+        return _suites_of([known] if known else [],
+                          [s for s in left if s != known], total, 0,
+                          NO_SUITES)
+    limit = limit or total + 1
+    accepted, handshakes = [], 0
+    while left:
+        if handshakes >= limit:
+            return _suites_of(accepted, left, total, handshakes,
+                              "stopped after {} handshakes".format(limit))
+        remaining = None if deadline is None else deadline - time.monotonic()
+        if remaining is not None and remaining <= 0:
+            return _suites_of(accepted, left, total, handshakes,
+                              "the deadline for the port ended")
         try:
             context = _suite_context(version, left)
-            suite = _handshake(context, host, port, timeout, name,
-                               address)["cipher"]
-        except _REFUSED as exc:
-            if not found["accepted"] and known:
-                # The version was accepted with the default list, and
-                # this list was not: keep what is known, and say so
-                found.update(accepted=[known], complete=False, note=(
-                    "refused the list of {} suites that it was offered "
-                    "(a hello that is too large?): {}".format(
-                        len(left), _error(exc))))
-                found["unknown"] = [s for s in left if s != known]
-            return found
-        except (OSError, LookupError) as exc:
-            # A timeout or a failure to connect: not a refusal
-            found.update(complete=False, note=_error(exc),
-                         unknown=list(left))
-            return found
+        except (ssl.SSLError, ValueError, LookupError, AttributeError) \
+                as exc:
+            # Our own setup, not the server
+            return _suites_of(accepted, left, total, handshakes,
+                              "cannot offer these suites: " + _error(exc))
+        handshakes += 1
+        try:
+            suite = _handshake(
+                context, host, port,
+                timeout if remaining is None else min(timeout, remaining),
+                name, address)["cipher"]
+        except OSError as exc:
+            # ssl.SSLError is an OSError
+            if is_refusal(exc):
+                if accepted:
+                    return _suites_of(accepted, (), total, handshakes)
+                if known:
+                    # The version was accepted with the default list,
+                    # and this list was not: keep what is known
+                    return _suites_of([known],
+                                      [s for s in left if s != known],
+                                      total, handshakes, (
+                        "refused the list of {} suites that it was "
+                        "offered (a hello that is too large?): {}".format(
+                            len(left), _error(exc))))
+                return _suites_of((), (), total, handshakes,
+                                  _error(exc), "refused")
+            # A timeout, a reset, a close, a failure to connect
+            return _suites_of(accepted, left, total, handshakes,
+                              _error(exc))
         if suite not in left:
             # A server that picks what it was not offered
-            found.update(complete=False, unknown=list(left), note=(
-                "picked {}, which was not offered".format(suite)))
-            return found
-        found["accepted"].append(suite)
+            return _suites_of(accepted, left, total, handshakes,
+                              "picked {}, which was not offered".format(
+                                  suite))
+        accepted.append(suite)
         left.remove(suite)
-    if left and found["handshakes"] >= limit:
-        found.update(complete=False, unknown=list(left),
-                     note="stopped after {} handshakes".format(limit))
-    return found
+    return _suites_of(accepted, (), total, handshakes)
+
+
+DEADLINE = 120
 
 
 def probe_port(host, port, timeout=10, server_name=None, address=None,
-               ciphers=False):
+               ciphers=False, deadline=DEADLINE):
     """
     _function_: `mast.crypto.probe.probe_port(host, port,
-    timeout=10, server_name=None, address=None, ciphers=False)`
+    timeout=10, server_name=None, address=None, ciphers=False,
+    deadline=120)`
 
     Probe one port, with the SNI `server_name` (default: `host` if it
     is not an IP address), at one of the checked addresses `address`
@@ -342,19 +407,25 @@ def probe_port(host, port, timeout=10, server_name=None, address=None,
     * `offers`: `{name: True | False | None}` for each of `OFFERS`; None
     if it could not be tried, and `notes[name]` says why.
     * `ciphers`: with `ciphers`, `{version: probe_ciphers(...)}` for
-    each of TLS 1.0 to 1.3. A version that the port refused has no
-    accepted suite, and `complete`; one that could not be tried (a
-    timeout) is `complete: False` with the reason, never refused.
+    each of TLS 1.0 to 1.3, each with its `status`: `refused` only
+    when the port answered the version with a TLS alert; `unknown` when
+    it could not be tried (a timeout, a reset, a close, a setup error);
+    `partial` when some suites were not tried; `complete`.
+    * `deadline`: the seconds for all the handshakes of the port (None:
+    no limit). When it ends, no handshake starts: an offer that was not
+    tried is None, and the suites that were not tried are unknown.
     * `python`, `openssl`: what made the offers.
     """
     name = server_name or _server_name(host)
     found = {"ok": False, "error": None, "protocol": None, "cipher": None,
              "group": None, "chain": [], "offers": {}, "notes": {},
-             "ciphers": {},
+             "ciphers": {}, "deadline": deadline,
              "python": "{}.{}.{}".format(*sys.version_info[:3]),
              "openssl": ssl.OPENSSL_VERSION}
+    end = None if not deadline else time.monotonic() + deadline
     try:
-        first = _handshake(_context(), host, port, timeout, name, address)
+        first = _handshake(_context(), host, port, _within(timeout, end),
+                           name, address)
     except ssl.SSLError as exc:
         # TLS, but not what a default client offers (TLS 1.0 only, for
         # example): the offers say more
@@ -368,7 +439,7 @@ def probe_port(host, port, timeout=10, server_name=None, address=None,
         found.update(ok=True, protocol=first["protocol"],
                      cipher=first["cipher"], group=first["group"],
                      chain=[_certificate(der) for der in first["chain"]])
-    negotiated = {}
+    negotiated, alerted = {}, set()
     for offer, version, groups in OFFERS:
         try:
             context = _context(version, groups)
@@ -376,9 +447,14 @@ def probe_port(host, port, timeout=10, server_name=None, address=None,
             found["offers"][offer] = None
             found["notes"][offer] = str(exc)
             continue
+        if end is not None and time.monotonic() >= end:
+            found["offers"][offer] = None
+            found["notes"][offer] = DEADLINE_NOTE.format(deadline)
+            continue
         try:
             negotiated[offer] = _handshake(
-                context, host, port, timeout, name, address)["cipher"]
+                context, host, port, _within(timeout, end), name,
+                address)["cipher"]
             found["offers"][offer] = True
         except socket.timeout as exc:
             found["offers"][offer] = None
@@ -390,26 +466,43 @@ def probe_port(host, port, timeout=10, server_name=None, address=None,
             # Refused by the server: an alert, a reset, a close
             found["offers"][offer] = False
             found["notes"][offer] = _error(exc)
+            if is_refusal(exc):
+                alerted.add(offer)
     if ciphers:
         for offer, version in CIPHER_VERSIONS:
             found["ciphers"][offer] = _version_ciphers(
                 found["offers"].get(offer), found["notes"].get(offer),
-                lambda: probe_ciphers(host, port, version, timeout, name,
-                                      address, negotiated.get(offer)))
+                offer in alerted,
+                lambda: probe_ciphers(
+                    host, port, version, timeout, name, address,
+                    negotiated.get(offer),
+                    deadline=end))
     return found
 
 
-def _version_ciphers(accepted, note, probe):
+DEADLINE_NOTE = "not tried: the deadline of {} seconds for the port ended"
+
+
+def _within(timeout, end):
+    """`timeout`, or the time left before `end` if that is less."""
+    if end is None:
+        return timeout
+    return max(0.1, min(timeout, end - time.monotonic()))
+
+
+def _version_ciphers(accepted, note, alert, probe):
     """The suites of one version, from whether the port accepts it
-    (`accepted`, with the `note` of the offer) and `probe()`."""
+    (`accepted`, with the `note` of the offer, and `alert`: the refusal
+    was a TLS alert) and `probe()`. A version is refused only by an
+    alert: a version that failed in another way (a timeout, a reset, a
+    close) is unknown."""
     if accepted:
         return probe()
-    if accepted is False:
-        return {"accepted": [], "unknown": [], "complete": True,
-                "note": "the version is refused", "handshakes": 0}
-    return {"accepted": [], "unknown": [], "complete": False,
-            "note": note or "the version could not be tried",
-            "handshakes": 0}
+    if accepted is False and alert:
+        return _suites_of((), (), 0, 0, "the version is refused: "
+                          + (note or ""), "refused")
+    return _suites_of((), (), 0, 0, "the version could not be tried: "
+                      + (note or "no answer"), "unknown")
 
 
 # What to probe
@@ -733,9 +826,13 @@ class Probe(Params):
                                "time, so this is also the most handshakes "
                                "in flight.")
     no_ciphers: bool = Option(
-        False, help="Do not look for each cipher suite that a port "
+        False, help="Do not look for the cipher suites that a port "
                     "accepts (one more handshake for each suite that it "
                     "accepts, and one for each version). Faster.")
+    deadline: int = Option(
+        DEADLINE, help="The most seconds for all the handshakes of one "
+                       "port. When it ends, the offers and cipher suites "
+                       "that were not tried are recorded as unknown.")
 
     @model_validator(mode="before")
     @classmethod
@@ -762,7 +859,7 @@ class Probe(Params):
             _target(text)
         return value
 
-    @field_validator("workers", "timeout")
+    @field_validator("workers", "timeout", "deadline")
     @classmethod
     def _at_least_one(cls, value):
         if value < 1:
@@ -794,9 +891,13 @@ listeners of the newest crypto inventory, the TLS management ports of
 the kind (the XML management and WebGUI ports of DataPower), and any
 host:port given. Records the protocol, cipher, group and
 certificates, which of TLS 1.0 to 1.3 and the hybrid PQC groups each
-port accepts, and each cipher suite that it accepts on each version
-(not with --no-ciphers). Needs no credential. The group checks and the
-TLS 1.3 suites need Python 3.15."""
+port accepts, and (not with --no-ciphers) the cipher suites that it
+accepted on each version it accepts, out of the suites that this Python
+and OpenSSL can offer (not the PSK and SRP suites). A suite that could
+not be tried (a timeout, a close without an alert, the deadline of the
+port, TLS 1.3 on a Python before 3.15) is recorded as unknown: only a TLS
+alert is a refusal. Needs no credential. The group checks and the TLS
+1.3 suites need Python 3.15."""
     from mast import registry
     from mast.jobs.runner import current_job
 
@@ -829,11 +930,26 @@ TLS 1.3 suites need Python 3.15."""
 
     def one(item):
         appliance, snapshot_id, host, port, target = item
+        address = pinned.get((host, port)) if appliance is None else None
+        if appliance is not None and _is_endpoint(appliance):
+            # As endpoint.collect: the name may resolve to another
+            # address now, so it is checked again before the first
+            # handshake (the default one, each offer, each cipher suite),
+            # and all of them go to an address that was checked
+            try:
+                address = check_endpoint(host, port)
+            except ValueError as exc:
+                result = {"ok": False, "error": _error(exc), "offers": {},
+                          "notes": {}, "ciphers": {}, "chain": [],
+                          "protocol": None, "cipher": None, "group": None,
+                          "target": target}
+                save(appliance.id, snapshot_id, host, port, result, run_at,
+                     job_id=job_id)
+                return item, result
         result = probe_port(host, port, timeout=params.timeout,
                             server_name=target.get("server_name"),
-                            address=pinned.get((host, port))
-                            if appliance is None else None,
-                            ciphers=not params.no_ciphers)
+                            address=address, ciphers=not params.no_ciphers,
+                            deadline=params.deadline)
         result["target"] = target
         save(appliance.id if appliance else None, snapshot_id, host, port,
              result, run_at, job_id=job_id)
@@ -861,6 +977,14 @@ TLS 1.3 suites need Python 3.15."""
         # One that only an explicit offer reached (TLS 1.0 only) answered.
         oks.append(_answered(result))
     return _Probed(rows, oks)
+
+
+def _is_endpoint(target):
+    """Whether `target` (a `mast.registry.Target`) is an `endpoint`, or
+    of a kind that extends it: a host that its owner names, which may
+    resolve to another address by the time of the probe."""
+    from mast import plugins
+    return "endpoint" in plugins.lineage(target.kind)
 
 
 def _answered(result):

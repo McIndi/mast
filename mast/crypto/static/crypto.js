@@ -759,33 +759,51 @@ function offer(row, name, label, bad) {
 }
 
 const CIPHER_VERSIONS = ["TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3"];
+const OLD_VERSIONS = ["TLSv1.0", "TLSv1.1"];
+
+function cipherStatus(item) {
+    // refused: only a TLS alert says it; unknown and partial are not refused
+    if (item.status) return item.status;
+    if (item.complete !== false) return "complete";
+    return item.accepted.length ? "partial" : "unknown";
+}
 
 function cipherCell(row) {
-    // The suites that the port accepts on each version, from the probe
-    // that was told to look for them (none: an older probe, or --no-ciphers)
+    // The suites of each version from the probe that looked for them
+    // (none: an older probe, or --no-ciphers). It is shown for every row
+    // that has them, also one that no offer reached: what could not be
+    // tried is there too.
     const found = row.ciphers || {};
     const versions = CIPHER_VERSIONS.filter((v) => found[v]);
     if (!versions.length) return el("span", {className: "text-body-secondary"}, "not probed");
     const total = versions.reduce((n, v) => n + found[v].accepted.length, 0);
-    const partial = versions.some((v) => !found[v].complete);
-    const details = el("details", {},
-        el("summary", {}, plural(total, "suite") + (partial ? " ?" : "")));
+    const statuses = versions.map((v) => cipherStatus(found[v]));
+    const open = statuses.some((s) => s === "partial" || s === "unknown");
+    const summary = plural(total, "suite") + (open ? " (not all tried)" : "");
+    const details = el("details", {}, el("summary", {title: open ? "Some versions or suites could not be tried" : ""}, summary));
     for (const version of versions) {
         const item = found[version];
+        const status = cipherStatus(item);
         const line = el("div", {}, el("strong", {}, version + " "));
+        const bad = OLD_VERSIONS.includes(version);
         if (item.accepted.length) {
             line.append(...item.accepted.map((name) => el("span", {
-                className: "badge me-1 " + (version === "TLSv1.0" || version === "TLSv1.1" ? "text-bg-danger" : "text-bg-success")}, name)));
-        } else {
-            line.append(el("span", {className: "text-body-secondary"}, item.complete ? "none (" + (item.note || "refused") + ")" : "none found"));
+                className: "badge me-1 " + (bad ? "text-bg-danger" : "text-bg-success")}, name)));
         }
         // Unknown is not refused: a suite that could not be tried
         if (item.unknown && item.unknown.length) {
             line.append(...item.unknown.map((name) => el("span", {
                 className: "badge text-bg-secondary me-1", title: item.note || "not tried"}, name + " ?")));
         }
-        if (!item.complete && item.note && !(item.unknown && item.unknown.length)) {
-            line.append(el("span", {className: "text-body-secondary small"}, item.note));
+        let text;
+        if (status === "refused") text = "refused (TLS alert)";
+        else if (status === "unknown") text = "not tried";
+        else if (status === "partial") text = "partial";
+        else text = item.accepted.length ? "" : "none";
+        if (status !== "complete" || !item.accepted.length) {
+            const tried = item.candidates ? " " + (item.candidates - (item.unknown || []).length) + " of " + item.candidates + " suites tried" : "";
+            line.append(el("span", {className: "text-body-secondary small", title: item.note || ""},
+                text + (status === "refused" || !tried ? "" : ":" + tried) + (item.note && status !== "complete" ? " · " + item.note : "")));
         }
         details.append(line);
     }
@@ -835,7 +853,7 @@ async function loadProbe() {
             el("td", {}, reached ? el("span", {}, ...HYBRID.map((g) => offer(row, g)), offer(row, "MLKEM768")) : ""),
             el("td", {}, reached ? offer(row, "classical", "classical") : ""),
             el("td", {}, reached ? el("span", {}, offer(row, "TLSv1.0", "1.0", true), offer(row, "TLSv1.1", "1.1", true)) : ""),
-            el("td", {className: "mast-cell"}, reached ? cipherCell(row) : ""),
+            el("td", {className: "mast-cell"}, cipherCell(row)),
             el("td", {className: "mast-cell"}, cert), el("td", {}, job)));
     }
 }

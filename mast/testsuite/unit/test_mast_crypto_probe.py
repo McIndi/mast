@@ -64,7 +64,7 @@ class TestRebinding(SqliteCase):
         seen = []
 
         def probe_port(host, port, timeout=10, server_name=None,
-                       address=None, ciphers=False):
+                       address=None, ciphers=False, deadline=None):
             seen.append((host, port, [str(a) for a in address]))
             return {"ok": False, "error": "refused", "offers": {}}
         with mock.patch("mast.crypto.posture._principal", return_value=who), \

@@ -110,7 +110,11 @@ class Server(object):
         self.sock.close()
 
 
-def picks(*suites, then=ssl.SSLError("no shared cipher")):
+ALERT = ssl.SSLError(1, "[SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] "
+                        "sslv3 alert handshake failure")
+
+
+def picks(*suites, then=ALERT):
     """A `_handshake` that answers each call with the next suite, then
     raises `then`."""
     answers = list(suites)
@@ -134,11 +138,13 @@ class TestSyntheticHandshakes(unittest.TestCase):
             try:
                 return {"cipher": next(answers)}
             except StopIteration:
-                raise ssl.SSLError("no shared cipher")
+                raise ALERT
         with mock.patch.object(probe, "_handshake", handshake):
             found = probe.probe_ciphers("h", 1, V.TLSv1_2)
         self.assertEqual(found["accepted"], list(ECDSA_12))
         self.assertTrue(found["complete"])
+        self.assertEqual(found["status"], "complete")
+        self.assertEqual(found["candidates"], 89)
         self.assertEqual(found["unknown"], [])
         self.assertEqual(found["handshakes"], 4)
         # Each handshake offers one suite fewer
@@ -148,9 +154,10 @@ class TestSyntheticHandshakes(unittest.TestCase):
     def test_a_refused_list_is_none_accepted_and_complete(self):
         with mock.patch.object(probe, "_handshake", picks()):
             found = probe.probe_ciphers("h", 1, V.TLSv1_2)
-        self.assertEqual(found, {"accepted": [], "unknown": [],
-                                 "complete": True, "note": None,
-                                 "handshakes": 1})
+        self.assertEqual((found["status"], found["accepted"],
+                          found["unknown"], found["complete"],
+                          found["handshakes"]),
+                         ("refused", [], [], True, 1))
 
     def test_a_timeout_is_unknown_never_refused(self):
         with mock.patch.object(probe, "_handshake", picks(
@@ -158,6 +165,7 @@ class TestSyntheticHandshakes(unittest.TestCase):
             found = probe.probe_ciphers("h", 1, V.TLSv1_2)
         self.assertEqual(found["accepted"], [ECDSA_12[0]])
         self.assertFalse(found["complete"])
+        self.assertEqual(found["status"], "partial")
         self.assertGreater(len(found["unknown"]), 50)
         self.assertNotIn(ECDSA_12[0], found["unknown"])
         self.assertIn("timed out", found["note"])
@@ -221,21 +229,133 @@ class TestSyntheticHandshakes(unittest.TestCase):
         self.assertNotIn("TLS_AES_256_GCM_SHA384", found["unknown"])
         self.assertFalse(found["complete"])
         self.assertEqual(found["note"], probe.NO_SUITES)
+        self.assertEqual(found["status"], "partial")
         # Nothing known: nothing accepted, all five unknown
         with mock.patch.object(probe, "_can_choose_suites",
                                return_value=False):
             found = probe.probe_ciphers("h", 1, V.TLSv1_3)
         self.assertEqual((found["accepted"], len(found["unknown"])),
                          ([], 5))
+        self.assertEqual(found["status"], "unknown")
+
+    def test_tls13_failing_without_set_ciphersuites_is_not_refused(self):
+        # The default handshake of TLS 1.3 failed (by a reset, or by an
+        # alert) on a Python that cannot choose the suites: the suites
+        # are unknown, and only an alert refuses the version
+        for failure, status in ((ConnectionResetError("reset"), "unknown"),
+                                (ALERT, "refused")):
+            with self.subTest(failure=type(failure).__name__):
+                def handshake(context, host, port, timeout, name,
+                              address=None, failure=failure):
+                    if (context.minimum_version, context.maximum_version) \
+                            == (V.TLSv1_3, V.TLSv1_3):
+                        raise failure
+                    raise ALERT
+                with mock.patch.object(probe, "_handshake", handshake), \
+                        mock.patch.object(probe, "_can_choose_suites",
+                                          return_value=False):
+                    found = probe.probe_port("h", 1, ciphers=True)
+                self.assertEqual(found["ciphers"]["TLSv1.3"]["status"],
+                                 status)
+                if status == "unknown":
+                    self.assertFalse(found["ciphers"]["TLSv1.3"]["complete"])
+
+    def test_a_setup_error_is_unknown_not_refused(self):
+        # The local OpenSSL cannot make the context: not the server
+        for failure in (ssl.SSLError("No cipher can be selected."),
+                        AttributeError("set_ciphersuites")):
+            with self.subTest(failure=failure), \
+                    mock.patch.object(probe, "_suite_context",
+                                      side_effect=failure), \
+                    mock.patch.object(probe, "_handshake",
+                                      side_effect=AssertionError("none")):
+                found = probe.probe_ciphers("h", 1, V.TLSv1_2,
+                                            known=ECDSA_12[0])
+            self.assertEqual(found["status"], "unknown")
+            self.assertFalse(found["complete"])
+            self.assertEqual(found["handshakes"], 0)
+            self.assertEqual(len(found["unknown"]), found["candidates"])
+            self.assertIn("cannot offer", found["note"])
+
+    def test_a_setup_error_after_some_suites_is_partial(self):
+        calls = []
+
+        def suite_context(version, left):
+            calls.append(left)
+            if len(calls) > 1:
+                raise ssl.SSLError("No cipher can be selected.")
+            return probe._context(version)
+        with mock.patch.object(probe, "_suite_context", suite_context), \
+                mock.patch.object(probe, "_handshake", picks(ECDSA_12[0])):
+            found = probe.probe_ciphers("h", 1, V.TLSv1_2)
+        self.assertEqual((found["status"], found["accepted"]),
+                         ("partial", [ECDSA_12[0]]))
+        self.assertFalse(found["complete"])
+
+    def test_only_an_alert_ends_a_sweep_as_complete(self):
+        for failure in (ConnectionResetError("reset"),
+                        ssl.SSLEOFError(8, "EOF occurred in violation"),
+                        ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] x"),
+                        BrokenPipeError("pipe")):
+            with self.subTest(failure=type(failure).__name__), \
+                    mock.patch.object(probe, "_handshake", picks(
+                        ECDSA_12[0], then=failure)):
+                found = probe.probe_ciphers("h", 1, V.TLSv1_2)
+            self.assertEqual((found["status"], found["complete"]),
+                             ("partial", False))
+            self.assertEqual(found["accepted"], [ECDSA_12[0]])
+            self.assertEqual(len(found["unknown"]), found["candidates"] - 1)
+        self.assertTrue(probe.is_refusal(ALERT))
+        self.assertFalse(probe.is_refusal(ssl.SSLError("no ciphers")))
+        self.assertFalse(probe.is_refusal(OSError("alert")))
+
+    def test_the_deadline_leaves_the_rest_unknown(self):
+        import time
+        with mock.patch.object(probe, "_handshake",
+                               side_effect=AssertionError("none")):
+            found = probe.probe_ciphers("h", 1, V.TLSv1_2,
+                                        deadline=time.monotonic() - 1)
+        self.assertEqual((found["status"], found["handshakes"]),
+                         ("unknown", 0))
+        self.assertIn("deadline", found["note"])
+
+    def test_the_deadline_of_a_port_stops_every_handshake(self):
+        # Each handshake takes 0.3 s, the port has 1 s: the handshakes
+        # that were not started are unknown, the offers that were not
+        # tried are None, nothing is refused
+        import time
+
+        def slow(context, host, port, timeout, name, address=None):
+            time.sleep(0.3)
+            return {"protocol": "TLSv1.2", "cipher": ECDSA_12[0],
+                    "group": None, "chain": []}
+        started = time.monotonic()
+        with mock.patch.object(probe, "_handshake", slow):
+            found = probe.probe_port("h", 1, ciphers=True, deadline=1)
+        self.assertLess(time.monotonic() - started, 2)
+        untried = [k for k, v in found["offers"].items() if v is None]
+        self.assertTrue(untried)
+        self.assertIn("deadline", found["notes"][untried[0]])
+        self.assertIn(False, {v["complete"]
+                              for v in found["ciphers"].values()})
+        for version, item in found["ciphers"].items():
+            self.assertNotEqual(item["status"], "refused", version)
 
     def test_a_version_that_is_not_accepted(self):
         calls = []
-        refused = probe._version_ciphers(False, "Alert", calls.append)
-        self.assertEqual((refused["accepted"], refused["complete"]),
-                         ([], True))
-        untried = probe._version_ciphers(None, "timed out", calls.append)
-        self.assertFalse(untried["complete"])
-        self.assertEqual(untried["note"], "timed out")
+        refused = probe._version_ciphers(False, "Alert", True, calls.append)
+        self.assertEqual((refused["status"], refused["accepted"],
+                          refused["complete"]), ("refused", [], True))
+        # A failure that is no alert (a reset, a close) is not a refusal
+        reset = probe._version_ciphers(False, "ConnectionResetError", False,
+                                       calls.append)
+        self.assertEqual((reset["status"], reset["complete"]),
+                         ("unknown", False))
+        untried = probe._version_ciphers(None, "timed out", False,
+                                         calls.append)
+        self.assertEqual((untried["status"], untried["complete"]),
+                         ("unknown", False))
+        self.assertIn("timed out", untried["note"])
         self.assertEqual(calls, [])
 
     def test_probe_port_probes_only_the_accepted_versions(self):
@@ -248,7 +368,7 @@ class TestSyntheticHandshakes(unittest.TestCase):
                 seen.append(high)
                 return {"protocol": "TLSv1.2", "cipher": ECDSA_12[0],
                         "group": None, "chain": []}
-            raise ssl.SSLError("alert")
+            raise ALERT
         with mock.patch.object(probe, "_handshake", handshake), \
                 mock.patch.object(probe, "probe_ciphers",
                                   return_value={"accepted": ["x"]}) as pc:
@@ -259,7 +379,7 @@ class TestSyntheticHandshakes(unittest.TestCase):
         self.assertEqual(pc.call_args_list[0].args[-1], ECDSA_12[0])
         self.assertEqual(set(found["ciphers"]),
                          {"TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3"})
-        self.assertTrue(found["ciphers"]["TLSv1.0"]["complete"])
+        self.assertEqual(found["ciphers"]["TLSv1.0"]["status"], "refused")
         self.assertEqual(found["ciphers"]["TLSv1.2"], {"accepted": ["x"]})
         self.assertEqual(plain["ciphers"], {})
 
@@ -333,8 +453,8 @@ class TestLoopbackServer(unittest.TestCase):
         seen = []
 
         def probe_port(host, port, timeout=10, server_name=None,
-                       address=None, ciphers=False):
-            seen.append(ciphers)
+                       address=None, ciphers=False, deadline=None):
+            seen.append((ciphers, deadline))
             return {"ok": False, "error": "refused", "offers": {}}
         patches = (mock.patch.object(probe, "probe_port", probe_port),
                    mock.patch.object(probe, "save"),
@@ -346,8 +466,11 @@ class TestLoopbackServer(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         probe.probe(targets=["192.0.2.1:443"], timeout=1)
-        probe.probe(targets=["192.0.2.1:443"], timeout=1, no_ciphers=True)
-        self.assertEqual(seen, [True, False])
+        probe.probe(targets=["192.0.2.1:443"], timeout=1, no_ciphers=True,
+                    deadline=7)
+        self.assertEqual(seen, [(True, probe.DEADLINE), (False, 7)])
+        with self.assertRaises(ValueError):
+            probe.Probe(targets=["192.0.2.1:443"], deadline=0)
 
     def test_many_ports_at_the_worker_limit(self):
         # 8 workers, as the command has: no more than 8 handshakes at
@@ -403,36 +526,63 @@ class TestCBOM(SqliteCase):
         self.assertEqual(len(found), 1)
         return found[0]
 
-    def test_the_accepted_suites_are_in_the_protocol(self):
-        document, result = self.document({
-            "TLSv1.0": {"accepted": [], "unknown": [], "complete": True,
-                        "note": "the version is refused", "handshakes": 0},
-            "TLSv1.2": {"accepted": list(ECDSA_12), "unknown": [],
-                        "complete": True, "note": None, "handshakes": 4},
-            "TLSv1.3": {"accepted": ["TLS_AES_256_GCM_SHA384"],
+    def versions(self):
+        return {
+            "TLSv1.0": {"status": "refused", "accepted": [], "unknown": [],
+                        "complete": True, "candidates": 0,
+                        "note": "the version is refused: alert",
+                        "handshakes": 0},
+            "TLSv1.1": {"status": "unknown", "accepted": [], "unknown": [],
+                        "complete": False, "candidates": 0,
+                        "note": "the version could not be tried: reset",
+                        "handshakes": 0},
+            "TLSv1.2": {"status": "complete", "accepted": list(ECDSA_12),
+                        "unknown": [], "complete": True, "candidates": 89,
+                        "note": None, "handshakes": 4},
+            "TLSv1.3": {"status": "partial",
+                        "accepted": ["TLS_AES_256_GCM_SHA384"],
                         "unknown": ["TLS_AES_128_GCM_SHA256"],
-                        "complete": False, "note": probe.NO_SUITES,
-                        "handshakes": 0}})
+                        "complete": False, "candidates": 5,
+                        "note": probe.NO_SUITES, "handshakes": 0}}
+
+    def test_each_version_has_its_status_and_boundary(self):
+        document, result = self.document(self.versions())
         component = self.protocol(document)
-        names = [s["name"] for s in component["cryptoProperties"][
-            "protocolProperties"]["cipherSuites"]]
-        self.assertEqual(len(names), len(set(names)))
-        self.assertIn("TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384", names)
-        self.assertIn("TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256", names)
-        self.assertIn("TLS_AES_256_GCM_SHA384", names)
-        # The suite of the default handshake comes first
-        self.assertEqual(names[0], suites.iana_name(result["cipher"]))
         properties = {p["name"]: p["value"] for p in component["properties"]}
+        self.assertTrue(properties["mast:ciphers-status.TLSv1.0"]
+                        .startswith("refused"))
+        self.assertTrue(properties["mast:ciphers-status.TLSv1.1"]
+                        .startswith("unknown"))
+        self.assertTrue(properties["mast:ciphers-status.TLSv1.2"]
+                        .startswith("complete: 89 of 89 suites tried"))
+        self.assertIn("4 of 5 suites tried",
+                      properties["mast:ciphers-status.TLSv1.3"])
+        self.assertIn("partial", properties["mast:ciphers-status.TLSv1.3"])
+        self.assertIn("set_ciphersuites",
+                      properties["mast:ciphers-status.TLSv1.3"])
         self.assertEqual(properties["mast:ciphers.TLSv1.2"].count(","), 2)
         self.assertEqual(properties["mast:ciphers.TLSv1.3"],
                          "TLS_AES_256_GCM_SHA384")
-        # Refused and complete: no property. Unknown: said, with why
-        self.assertNotIn("mast:ciphers.TLSv1.0", properties)
-        self.assertNotIn("mast:ciphers-unknown.TLSv1.0", properties)
-        self.assertIn("TLS_AES_128_GCM_SHA256",
-                      properties["mast:ciphers-unknown.TLSv1.3"])
-        self.assertIn("set_ciphersuites",
-                      properties["mast:ciphers-unknown.TLSv1.3"])
+        self.assertEqual(properties["mast:ciphers-unknown.TLSv1.3"],
+                         "TLS_AES_128_GCM_SHA256")
+        # Nothing accepted or unknown: no list, only the status
+        for name in ("mast:ciphers.TLSv1.0", "mast:ciphers.TLSv1.1",
+                     "mast:ciphers-unknown.TLSv1.0",
+                     "mast:ciphers-unknown.TLSv1.1"):
+            self.assertNotIn(name, properties)
+
+    def test_the_suites_of_other_versions_are_not_under_the_negotiated(self):
+        # The default client got TLS 1.3: the TLS 1.2 suites are not
+        # suites of that protocol
+        document, result = self.document(self.versions())
+        self.assertEqual(result["protocol"], "TLSv1.3")
+        component = self.protocol(document)
+        protocol = component["cryptoProperties"]["protocolProperties"]
+        self.assertEqual(protocol["version"], "1.3")
+        names = [s["name"] for s in protocol["cipherSuites"]]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(names[0], suites.iana_name(result["cipher"]))
+        self.assertEqual(names, ["TLS_AES_256_GCM_SHA384"])
 
     def test_a_probe_without_suites_has_only_the_negotiated_one(self):
         document, result = self.document({})
@@ -441,3 +591,183 @@ class TestCBOM(SqliteCase):
             "protocolProperties"]["cipherSuites"]), 1)
         self.assertFalse([p for p in component["properties"]
                           if p["name"].startswith("mast:ciphers")])
+
+    def test_an_old_result_without_status_is_not_refused(self):
+        self.assertEqual(export.cipher_status(
+            {"accepted": [], "unknown": [], "complete": True}), "complete")
+        self.assertEqual(export.cipher_status(
+            {"accepted": [], "unknown": ["x"], "complete": False}),
+            "unknown")
+        self.assertEqual(export.cipher_status(
+            {"accepted": ["y"], "unknown": ["x"], "complete": False}),
+            "partial")
+
+
+class TestStatusEndToEnd(SqliteCase):
+
+    def setUp(self):
+        super().setUp()
+        self.server = Server(tempfile.mkdtemp())
+        self.addCleanup(self.server.stop)
+
+    def test_the_api_keeps_the_status_of_each_version(self):
+        import flask
+        from mast.crypto import page
+        saved = {"TLSv1.2": {"status": "partial", "accepted": [],
+                             "unknown": ["x"], "complete": False,
+                             "candidates": 89, "note": "reset",
+                             "handshakes": 1}}
+        item = {"target_id": None, "host": "h", "port": 1,
+                "probed_at": datetime.now(timezone.utc), "job_id": None,
+                "result": {"ok": False, "error": "no TLS", "offers": {},
+                           "ciphers": saved}}
+        with mock.patch("mast.crypto.probe.latest_results",
+                        return_value=[item]), \
+                mock.patch.object(page, "_names", return_value={}), \
+                mock.patch.object(page, "_schedules", return_value=[]), \
+                mock.patch.object(page, "_may", return_value=False), \
+                flask.Flask("t").test_request_context():
+            answer = page.probes().get_json()
+        # A port that no offer reached keeps what could not be tried
+        self.assertEqual(answer["results"][0]["ciphers"], saved)
+
+    def test_the_javascript_shows_a_row_that_was_not_reached(self):
+        text = open(os.path.join(os.path.dirname(probe.__file__), "static",
+                                 "crypto.js"), encoding="utf-8").read()
+        self.assertIn("el(\"td\", {className: \"mast-cell\"}, "
+                      "cipherCell(row))", text)
+        self.assertNotIn("reached ? cipherCell", text)
+        self.assertIn("cipherStatus", text)
+
+    def endpoint(self, allow):
+        patcher = mock.patch("mast.crypto.probe.allowed_networks",
+                             return_value=allow)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        registry.add("port1", "endpoint", "127.0.0.1",
+                     attributes={"port": self.server.port})
+
+    def test_a_registered_endpoint_is_pinned_before_the_sweep(self):
+        self.endpoint([(ipaddress.ip_network("127.0.0.0/8"), None)])
+        seen = []
+
+        def probe_port(host, port, timeout=10, server_name=None,
+                       address=None, ciphers=False, deadline=None):
+            seen.append(address)
+            return {"ok": False, "error": "x", "offers": {}}
+        checked = [ipaddress.ip_address("127.0.0.1")]
+        with mock.patch.object(probe, "check_endpoint",
+                               return_value=checked) as check, \
+                mock.patch.object(probe, "probe_port", probe_port):
+            probe.probe(appliances=["port1"], timeout=1)
+        self.assertEqual(check.call_args.args,
+                         ("127.0.0.1", self.server.port))
+        self.assertEqual(seen, [checked])
+
+    def test_a_registered_endpoint_that_is_no_longer_allowed(self):
+        # The allow list lost the address after the target was added:
+        # no handshake at all, and the reason is saved
+        self.endpoint([(ipaddress.ip_network("127.0.0.0/8"), None)])
+        with mock.patch.object(probe, "allowed_networks", return_value=[]), \
+                mock.patch.object(probe, "_handshake",
+                                  side_effect=AssertionError("no hello")):
+            result = probe.probe(appliances=["port1"], timeout=1)
+        self.assertEqual(result.outcomes(), [False])
+        latest = probe.latest_results([registry.by_name("port1").id])
+        self.assertIn("not in [probe] allow", latest[0]["result"]["error"])
+        self.assertEqual(self.server.hellos, 0)
+
+    def test_the_sweep_goes_to_the_checked_address_only(self):
+        self.endpoint([(ipaddress.ip_network("127.0.0.0/8"), None)])
+        connected = []
+        real = socket.create_connection
+
+        def create_connection(address, timeout=None):
+            connected.append(address)
+            return real(address, timeout=timeout)
+        with mock.patch("socket.create_connection", create_connection):
+            probe.probe(appliances=["port1"], timeout=5)
+        self.assertGreater(len(connected), 10)
+        self.assertEqual({a[0] for a in connected}, {"127.0.0.1"})
+
+    def rebinding_endpoint(self, check):
+        """A registered endpoint whose name is checked to be 127.0.0.1
+        and, once `check` has run, resolves to 10.0.0.9. Returns the
+        addresses that were connected to."""
+        patcher = mock.patch("mast.crypto.probe.allowed_networks",
+                             return_value=[(ipaddress.ip_network(
+                                 "127.0.0.0/8"), None)])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        rebound = []
+
+        def getaddrinfo(host, port, *args, **kw):
+            address = "10.0.0.9" if rebound else "127.0.0.1"
+            if host[0].isdigit():
+                # An address is not resolved
+                address = host
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "",
+                     (address, port or 0))]
+        connected = []
+        real = socket.create_connection
+
+        def create_connection(address, timeout=None):
+            # What the real one does with a name: resolve it
+            where = getaddrinfo(*address)[0][4][0] \
+                if address[0] == "rebind.test" else address[0]
+            connected.append(where)
+            if where != "127.0.0.1":
+                raise ConnectionRefusedError("not the checked address")
+            return real((where, address[1]), timeout=timeout)
+
+        def checked(host, port, *args, **kw):
+            found = check(host, port, *args, **kw)
+            rebound.append(1)
+            return found
+        with mock.patch("socket.getaddrinfo", getaddrinfo):
+            registry.add("rebind1", "endpoint", "rebind.test",
+                         attributes={"port": self.server.port})
+        return connected, getaddrinfo, create_connection, checked
+
+    def test_every_handshake_of_a_registered_endpoint_is_pinned(self):
+        # The default handshake, each offer and each cipher suite go to
+        # the address that was checked, not to a new answer of DNS
+        connected, getaddrinfo, create_connection, checked = \
+            self.rebinding_endpoint(probe.check_endpoint)
+        with mock.patch("socket.getaddrinfo", getaddrinfo), \
+                mock.patch("socket.create_connection", create_connection), \
+                mock.patch.object(probe, "check_endpoint", checked):
+            probe.probe(appliances=["rebind1"], timeout=5)
+        latest = probe.latest_results([registry.by_name("rebind1").id])
+        result = latest[0]["result"]
+        self.assertTrue(result["ok"], result)
+        self.assertTrue(result["offers"]["TLSv1.2"])
+        self.assertTrue(result["ciphers"]["TLSv1.2"]["accepted"])
+        self.assertGreater(len(connected), 10)
+        self.assertEqual(set(connected), {"127.0.0.1"})
+
+    def test_without_the_recheck_the_name_is_resolved_again(self):
+        # The test can tell: with no checked address, the handshakes go
+        # to what DNS answers now
+        connected, getaddrinfo, create_connection, checked = \
+            self.rebinding_endpoint(lambda host, port: [])
+        with mock.patch("socket.getaddrinfo", getaddrinfo), \
+                mock.patch("socket.create_connection", create_connection), \
+                mock.patch.object(probe, "check_endpoint", checked):
+            probe.probe(appliances=["rebind1"], timeout=5)
+        self.assertIn("10.0.0.9", connected)
+
+    def test_a_name_that_now_resolves_to_a_special_address(self):
+        # Checked again at the probe: a name that was fine when it was
+        # registered and now answers 169.254.169.254 gets no handshake
+        self.endpoint([(ipaddress.ip_network("127.0.0.0/8"), None)])
+        with mock.patch("socket.getaddrinfo", return_value=[(
+                socket.AF_INET, socket.SOCK_STREAM, 6, "",
+                ("169.254.169.254", 0))]), \
+                mock.patch.object(probe, "allowed_networks",
+                                  return_value=[]), \
+                mock.patch.object(probe, "_handshake",
+                                  side_effect=AssertionError("no hello")):
+            probe.probe(appliances=["port1"], timeout=1)
+        latest = probe.latest_results([registry.by_name("port1").id])
+        self.assertIn("allow", latest[0]["result"]["error"])
