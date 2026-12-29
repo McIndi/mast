@@ -135,11 +135,74 @@ _ALONE = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?"
                r"(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S),
 ]
-_URL_PASSWORD = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://[^:/@\s]*:)"
-                           r"[^@\s/]+(@)")
+_SCHEME_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+.-")
+_LETTERS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
+
+
+def _url_passwords(text):
+    """`text` with the password of each `scheme://user:password@` URL
+    replaced with `**REDACTED**`. It looks for each `://` and scans
+    around it, and each character is scanned a few times at most, so
+    the time is linear in the length of `text` (a pattern with
+    unbounded parts is not, and a bound on its parts would leave the
+    URLs with a longer scheme or user unredacted)."""
+    found = []
+    done = 0
+    at = text.find("://")
+    while at != -1:
+        # The scheme: letters, digits and + . - back from "://", from its
+        # first letter
+        start = at
+        while start > done and text[start - 1] in _SCHEME_CHARS:
+            start -= 1
+        while start < at and text[start] not in _LETTERS:
+            start += 1
+        end = at + 3
+        if start < at:
+            # The user, up to the colon
+            while end < len(text) and text[end] not in ":/@" \
+                    and not text[end].isspace():
+                end += 1
+            if end < len(text) and text[end] == ":":
+                end += 1
+                begin = end
+                # The password, up to the "@"
+                while end < len(text) and text[end] not in "@/" \
+                        and not text[end].isspace():
+                    end += 1
+                if end > begin and end < len(text) and text[end] == "@":
+                    found.append(text[done:begin])
+                    found.append(REDACTED)
+                    done = end
+                    at = end - 3
+        at = text.find("://", at + 3)
+    if not found:
+        return text
+    found.append(text[done:])
+    return "".join(found)
+
+
 # The content of a file sent to an appliance, a key or a backup
 _BLOB = re.compile(r"[A-Za-z0-9+/]{200,}={0,2}")
 REDACTED = "**REDACTED**"
+# The most of a text that redact() reads. A log tail is at most
+# FILE_BYTES bytes (so at most that many characters), and the other
+# callers pass an error, a command output or a transcript line: twice
+# FILE_BYTES leaves room.
+MAX_REDACT_CHARS = 2 * FILE_BYTES
+TRUNCATED = "\n**TRUNCATED**"
+
+
+def _cut(text):
+    """`text` up to the last complete line that fits in
+    `MAX_REDACT_CHARS`. The line that the limit falls in is dropped
+    whole, so that no secret is cut in the middle and left half
+    unmasked. If no complete line fits, the result is empty."""
+    head = text[:MAX_REDACT_CHARS + 1]
+    at = head.rfind("\n")
+    return head[:at] if at != -1 else ""
 
 
 def redact(text):
@@ -149,17 +212,26 @@ def redact(text):
     `text` with what looks like a secret replaced with `**REDACTED**`:
     a password, a token, a cookie or an authorization after its name,
     a token of MAST, the password of a URL, a private key, and a long
-    base64 blob (the content of a file).
+    base64 blob (the content of a file). A text of more than
+    `MAX_REDACT_CHARS` characters is cut before its last line break
+    within that limit, and then redacted, and ends with `**TRUNCATED**`
+    (added after the redaction).
     """
     if not text:
         return text
+    cut = len(text) > MAX_REDACT_CHARS
+    if cut:
+        text = _cut(text)
     for pattern in _SECRETS:
         text = pattern.sub(lambda m: m.group(1) + REDACTED, text)
     for pattern in _ALONE:
         text = pattern.sub(REDACTED, text)
-    text = _URL_PASSWORD.sub(r"\1" + REDACTED + r"\2", text)
-    return _BLOB.sub(lambda m: "**REDACTED {} characters**".format(
+    text = _url_passwords(text)
+    text = _BLOB.sub(lambda m: "**REDACTED {} characters**".format(
         len(m.group(0))), text)
+    if not cut:
+        return text
+    return text + TRUNCATED if text else TRUNCATED.lstrip("\n")
 
 
 def _home():

@@ -822,7 +822,7 @@ class DataPower(object):
         return make_logger("DataPower.{}".format(self.hostname))
 
     @correlate
-    @logged("audit")
+    @logged("audit", result=False)
     def ssh_connect(self, domain='default', port=None, timeout=120):
         """
         _method_: `mast_datapower.datapower.DataPower.ssh_connect(self, domain='default', port=None, timeout=120)`
@@ -920,7 +920,8 @@ class DataPower(object):
                 raise
             resp = self._ssh_login_prompt(timeout)
             resp += self.ssh_issue_command("{}\n".format(_s(username)))
-            resp += self.ssh_issue_command("{}\n".format(_s(password)))
+            resp += self.ssh_issue_command("{}\n".format(_s(password)),
+                                           secret=True)
             if resp.strip().lower().endswith("login:"):
                 raise AuthenticationFailure(
                     "Invalid credentials provided, please ensure "
@@ -1119,9 +1120,11 @@ class DataPower(object):
             if (time() - start) >= timeout:
                 # Timeout occurred
                 self.log_error(
-                    'Timeout occurred while attempting: {}'.format(shown))
+                    'Timeout occurred while attempting: {}'.format(
+                        _masked(shown, password)))
                 raise SSHTimeoutError(
-                    'Timeout occurred while attempting: {}'.format(shown))
+                    'Timeout occurred while attempting: {}'.format(
+                        _masked(shown, password)))
 
         # Make sure we get everything
         self.log_debug("Retrieving response...")
@@ -1130,29 +1133,39 @@ class DataPower(object):
             if (time() - start) >= timeout:
                 # Timeout occurred
                 self.log_error(
-                    'Timeout occurred while attempting: {}'.format(shown))
+                    'Timeout occurred while attempting: {}'.format(
+                        _masked(shown, password)))
                 raise SSHTimeoutError(
-                    'Timeout occurred while attempting: {}'.format(shown))
-        self.log_info(
-            "Response received: {}".format(
-                resp.replace('\n', '').replace('\r', '')))
+                    'Timeout occurred while attempting: {}'.format(
+                        _masked(shown, password)))
+        # The response to a secret line is not logged, nor kept in the
+        # history: only that it came back, and its length
+        if secret:
+            self.log_info("Response received: {} characters".format(
+                len(resp.strip())))
+        else:
+            self.log_info(
+                "Response received: {}".format(
+                    _masked(resp, password).replace('\n', '').replace(
+                        '\r', '')))
         resp = resp.strip()
         resp = resp.replace('\r', '')
         # if not resp.startswith(command):
         #     resp = ' {}\n{}'.format(_masked(command, password), resp)
+        kept = ("{} characters".format(len(resp)) if secret
+                else _masked(resp, password))
+        # The command and the response are in the lines above (and in
+        # the history of the job): this line has the appliance only
         logger.info(
-            "Finished execution of ssh_issue_command('{}', '{}'). Result: {}".format(
-                str(self), _masked(shown, password).strip(), resp
-            ))
+            "Finished execution of ssh_issue_command('{}')".format(str(self)))
         # The history of the job: a password typed at a prompt is not kept
         typed = _masked(shown, password).strip()
         transcript.add(self.hostname, "SSH", typed,
-                       [("command", typed),
-                        ("response", _masked(resp, password))])
+                       [("command", typed), ("response", kept)])
         return resp
 
     @correlate
-    @logged("debug")
+    @logged("debug", arguments=False, result=False)
     def ssh_finished_command(self, resp):
         """
         _method_: `mast_datapower.datapower.DataPower.ssh_finished_command(self, resp)`
@@ -2228,7 +2241,7 @@ class DataPower(object):
         return resp
 
     @correlate
-    @logged("audit")
+    @logged("audit", result=False)
     def ssh_del_rbm_fallback(self, usernames):
         """
         _method_: `mast_datapower.datapower.DataPower.ssh_del_rbm_fallback(self, usernames)`
@@ -2260,7 +2273,7 @@ class DataPower(object):
         return session
 
     @correlate
-    @logged("audit")
+    @logged("audit", result=False)
     def ssh_add_rbm_fallback(self, usernames):
         """
         _method_: `mast_datapower.datapower.DataPower.ssh_add_rbm_fallback(self, usernames)`

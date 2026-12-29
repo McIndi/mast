@@ -87,6 +87,83 @@ class TestRedact(unittest.TestCase):
                      '"secret": false'):
             self.assertEqual(support.redact(text), text)
 
+    def test_a_long_text_without_a_url_is_fast(self):
+        for text in ("a" * 200000, "a://" * 50000, "a://u:" * 50000):
+            start = time.monotonic()
+            support.redact(text)
+            self.assertLess(time.monotonic() - start, 1.0)
+
+    def test_the_password_of_a_url(self):
+        self.assertEqual(
+            support.redact("see https://ops:{}@dp1/x".format(PASSWORD)),
+            "see https://ops:**REDACTED**@dp1/x")
+
+    def test_a_long_user_or_scheme_is_still_redacted(self):
+        for url in ("https://{}:{}@dp1/x".format("u" * 300, PASSWORD),
+                    "{}://ops:{}@dp1/x".format("s" * 40, PASSWORD),
+                    "{}://{}:{}@dp1/x".format("s" * 40, "u" * 300,
+                                              PASSWORD)):
+            found = support.redact("see " + url)
+            self.assertNotIn(PASSWORD, found)
+            self.assertIn(":**REDACTED**@dp1/x", found)
+        # What the pattern did not redact before stays
+        for text in ("https://dp1/x:y@z", "ftp://host:22/path",
+                     "https://ops:@dp1", "1://ops:p@dp1"):
+            self.assertEqual(support.redact(text), text, text)
+
+    def test_two_urls_and_a_scheme_after_a_failed_one(self):
+        self.assertEqual(
+            support.redact("a://u:p://x b://c:d@e f://g:h@i"),
+            "a://u:p://x b://c:**REDACTED**@e f://g:**REDACTED**@i")
+
+    def test_a_text_over_the_cap_is_cut_at_a_line(self):
+        cap = support.MAX_REDACT_CHARS
+        found = support.redact("a" * 10 + "\n" + "b" * cap)
+        self.assertEqual(found, "a" * 10 + support.TRUNCATED)
+        # No complete line fits: only the marker
+        self.assertEqual(support.redact("a" * (cap + 10)),
+                         "**TRUNCATED**")
+        self.assertEqual(support.redact(("a b " * cap)[:cap + 10]),
+                         "**TRUNCATED**")
+
+    def test_the_cap_inside_a_quoted_secret_field_drops_the_line(self):
+        cap = support.MAX_REDACT_CHARS
+        value = "Zq7-Synthetic-Value-9"
+        for lead in range(5, 50, 7):
+            field = '{"user": "x", "password": "' + value + '", "n": 1}'
+            # The cap falls somewhere in the field
+            text = "ok\n" + "x" * (cap - 3 - lead) + "\n" + field + "\n"
+            found = support.redact(text)
+            self.assertTrue(found.endswith(support.TRUNCATED), lead)
+            self.assertTrue(found.startswith("ok\n"), lead)
+            for part in (value, value[:4], "Synthetic"):
+                self.assertNotIn(part, found)
+            self.assertNotIn("password", found)
+
+    def test_a_secret_at_the_cap_is_masked_and_the_marker_stays(self):
+        cap = support.MAX_REDACT_CHARS
+        for secret_line in (
+                "password=" + PASSWORD,
+                "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq\n"
+                "-----END PRIVATE KEY-----",
+                "https://ops:{}@dp1/x".format(PASSWORD),
+                "token {}".format(TOKEN),
+                "blob " + "QUJD" * 100):
+            for lead in (cap - 20, cap - 5, cap - 1, cap):
+                text = "x" * lead + "\n" + secret_line + "\n" + "y" * 50
+                found = support.redact(text)
+                self.assertTrue(found.endswith(support.TRUNCATED), lead)
+                for part in ("Hunter2", "MIIEvQ", "QUJDQUJD", "mast_7_x"):
+                    self.assertNotIn(part, found)
+        # A secret that fits is masked, then the rest is cut
+        text = "password=" + PASSWORD + "\n" + "x" * cap
+        found = support.redact(text)
+        self.assertEqual(found, "password=**REDACTED**" + support.TRUNCATED)
+        # An open private key at the end of what is read cannot swallow
+        # the marker
+        text = "k\n-----BEGIN PRIVATE KEY-----\n" + "M" * cap
+        self.assertTrue(support.redact(text).endswith(support.TRUNCATED))
+
 
 class BundleCase(SqliteCase):
 
