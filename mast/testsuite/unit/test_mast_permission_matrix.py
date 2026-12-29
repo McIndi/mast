@@ -85,7 +85,7 @@ class TestMatrix(unittest.TestCase):
                          "tools/permref.py > docs/permissions.md")
 
     def test_it_covers_every_command_of_core_and_the_two_plugins(self):
-        self.assertEqual(self.found["commands"], 295)
+        self.assertEqual(self.found["commands"], 296)
         self.assertEqual(sorted(self.found["profiles"]), sorted(
             ["viewer", "operator", "privileged", "auditor", "admin"]))
 
@@ -100,8 +100,8 @@ class TestMatrix(unittest.TestCase):
                 self.assertLessEqual(set(viewer[key]), set(operator[key]))
                 self.assertLessEqual(set(operator[key]), set(admin[key]))
         # The admin runs every command, and changes every one
-        self.assertEqual(len(admin["x"]), 295)
-        self.assertEqual(len(admin["w"]), 295)
+        self.assertEqual(len(admin["x"]), 296)
+        self.assertEqual(len(admin["w"]), 296)
 
     def test_a_viewer_never_changes_anything(self):
         self.assertEqual(self.profile("viewer")["w"], [])

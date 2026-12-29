@@ -522,12 +522,12 @@ A page is in the menu, and opens, when the user may run at least one of the acti
 | `mast/fleets/NAME` | no effect | change it (with the command) | no effect |
 | `mast/users/NAME` | | | schedule work that runs as NAME |
 
-## `core` commands (115)
+## `core` commands (116)
 
 | Path | Effect | Where | Granted by | What it does |
 |---|---|---|---|---|
 | `mast/core/crypto-collect-endpoint` | read | job | mast-admin | Read the crypto inventory of endpoint targets as a TLS client and keep it as a snapshot: the protocols and the key-exchange groups (the hybrid PQC groups too) that the port accepts, and the certificates that it sends. Needs no credential. mast crypto inventory runs this for each endpoint target. The group checks need Python 3.15. |
-| `mast/core/crypto-export` | read | job | mast-admin, mast-auditor, mast-operator, mast-viewer | Write the crypto inventory to a file: a CycloneDX 1.6 CBOM (JSON), a spreadsheet, or the certificates as CSV. Without --snapshot, the newest snapshot of each target (or of the targets given). |
+| `mast/core/crypto-export` | read | job | mast-admin, mast-auditor, mast-operator, mast-viewer | Write the crypto inventory to a file: a CycloneDX 1.6 CBOM (JSON), a spreadsheet, the certificates as CSV, or the probed endpoints as CSV. Without --snapshot, the newest snapshot of each target (or of the targets given). |
 | `mast/core/crypto-inventory` | read | job | mast-admin, mast-operator | Read the crypto inventory of the targets: their certificates, keys, TLS profiles and listeners, and what uses them. No password or key is kept. Each target is a child job, run by the collector of its kind; a target whose kind has none is reported. With no targets, every registered target that has a collector. Run it each day with a stored credential for collecting. |
 | `mast/core/crypto-posture` | read | job | mast-admin, mast-auditor, mast-operator, mast-viewer | Run the posture rules again on the crypto inventory, and show the findings and the MAST self-checks. Without --snapshot, the newest snapshot of each appliance (or of the appliances given). Run it after changing etc/local/crypto.conf; adding or removing an exception needs no run. |
 | `mast/core/crypto-rules` | read | job | mast-admin, mast-auditor, mast-operator, mast-viewer | List the posture rules: their id, pack, severity, and whether they are on. The cnsa pack is off unless etc/local/crypto.conf turns it on ([packs] disabled). |
