@@ -472,18 +472,17 @@ def probe_port(host, port, timeout=10, server_name=None, address=None,
              "openssl": ssl.OPENSSL_VERSION}
     end = None if not deadline else time.monotonic() + deadline
     silent = False
-    context = _context()
+    try:
+        context = _context()
+    except (ssl.SSLError, ValueError, LookupError) as exc:
+        # Our own setup, not the server: a result is still saved, with
+        # nothing tried
+        return _nothing_tried(found, ciphers,
+                              "cannot make the TLS context: " + _error(exc))
     # Right before the first handshake starts, after the context is made
     if end is not None and time.monotonic() >= end:
-        found["error"] = DEADLINE_NOTE.format(deadline)
-        for offer, _, _ in OFFERS:
-            found["offers"][offer] = None
-            found["notes"][offer] = found["error"]
-        if ciphers:
-            for offer, version in CIPHER_VERSIONS:
-                found["ciphers"][offer] = _version_ciphers(
-                    version, None, None, found["error"], None)
-        return found
+        return _nothing_tried(found, ciphers,
+                              DEADLINE_NOTE.format(deadline))
     try:
         first = _handshake(context, host, port, timeout, name, address)
     except ssl.SSLError as exc:
@@ -512,7 +511,7 @@ def probe_port(host, port, timeout=10, server_name=None, address=None,
     for offer, version, groups in OFFERS:
         try:
             context = _context(version, groups)
-        except LookupError as exc:
+        except (LookupError, ssl.SSLError, ValueError) as exc:
             found["offers"][offer] = None
             found["notes"][offer] = str(exc)
             continue
@@ -532,12 +531,19 @@ def probe_port(host, port, timeout=10, server_name=None, address=None,
             found["offers"][offer] = None
             found["notes"][offer] = _error(exc)
         except (OSError, ssl.SSLError) as exc:
-            # Refused by the server: an alert, a reset, a close
-            found["offers"][offer] = False
+            # Refused by the server: an alert, a reset, a close. Any
+            # other failure (an unreachable network, an answer that is
+            # no TLS, an error of the local setup) says nothing about the
+            # offer: unknown, never refused
             kind = refusal_kind(exc)
-            kinds[offer] = kind
-            found["notes"][offer] = "refused ({}): {}".format(
-                kind, _error(exc)) if kind else _error(exc)
+            if kind:
+                found["offers"][offer] = False
+                kinds[offer] = kind
+                found["notes"][offer] = "refused ({}): {}".format(
+                    kind, _error(exc))
+            else:
+                found["offers"][offer] = None
+                found["notes"][offer] = "unknown: " + _error(exc)
     if silent and not any(v is True for v in found["offers"].values()):
         # The first handshake ended with no alert, and no offer was
         # accepted: a reset or a close of an offer is not shown to be a
@@ -559,6 +565,21 @@ def probe_port(host, port, timeout=10, server_name=None, address=None,
                 lambda: probe_ciphers(
                     host, port, version, timeout, name, address,
                     negotiated.get(offer), deadline=end))
+    return found
+
+
+def _nothing_tried(found, ciphers, note):
+    """`found` for a probe that could not start (a setup error, the
+    deadline): `note` is its error and the note of every offer, and every
+    suite is unknown."""
+    found["error"] = note
+    for offer, _, _ in OFFERS:
+        found["offers"][offer] = None
+        found["notes"][offer] = note
+    if ciphers:
+        for offer, version in CIPHER_VERSIONS:
+            found["ciphers"][offer] = _version_ciphers(
+                version, None, None, note, None)
     return found
 
 

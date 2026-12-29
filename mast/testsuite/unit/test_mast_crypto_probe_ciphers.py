@@ -352,7 +352,8 @@ class TestSyntheticHandshakes(unittest.TestCase):
                 self.assertGreater(item["candidates"], 0)
 
     def test_another_failure_of_an_offer_is_unknown(self):
-        # A reset is a refusal; a failure to connect or an odd answer is not
+        # A reset is a refusal; a failure to connect or an odd answer is
+        # not: the offer is None with an unknown note, never False
         for failure in (OSError("network unreachable"),
                         ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] x")):
             with self.subTest(failure=type(failure).__name__):
@@ -369,6 +370,11 @@ class TestSyntheticHandshakes(unittest.TestCase):
                     found = probe.probe_port("h", 1, ciphers=True)
                 self.assertEqual(found["ciphers"]["TLSv1.0"]["status"],
                                  "unknown")
+                self.assertIsNone(found["offers"]["TLSv1.0"])
+                self.assertTrue(
+                    found["notes"]["TLSv1.0"].startswith("unknown: "))
+                # What was accepted stays True
+                self.assertIs(found["offers"]["TLSv1.2"], True)
 
     def test_another_alert_in_a_sweep_leaves_the_rest_unknown(self):
         # An alert that is not "no cipher" (the version, the security
@@ -855,9 +861,9 @@ class TestCBOM(SqliteCase):
         registry.add("port1", "endpoint", "127.0.0.1",
                      attributes={"port": self.server.port})
 
-    def document(self, ciphers, offers=None):
+    def document(self, ciphers, offers=None, whole=None):
         """The CBOM after a probe with the synthetic result `ciphers`
-        (and `offers`, if given)."""
+        (and `offers`, if given), or with `whole` for the result."""
         from sqlalchemy import select
         from mast.crypto.models import CryptoSnapshot
         from mast.jobs import db
@@ -867,6 +873,9 @@ class TestCBOM(SqliteCase):
                 CryptoSnapshot.id.desc())).first()
         result = probe.probe_port("127.0.0.1", self.server.port, timeout=5)
         result["ciphers"] = ciphers
+        if whole is not None:
+            result = dict(whole, target={"kind": "management",
+                                         "name": "port"})
         if offers is not None:
             result["offers"] = offers
         target = registry.get("port1")
@@ -989,6 +998,28 @@ class TestCBOM(SqliteCase):
         self.assertEqual(properties["mast:refuses"], "TLSv1.1")
         self.assertEqual(properties["mast:accepts"], "TLSv1.2")
         self.assertNotIn("TLSv1.0", properties["mast:refuses"])
+
+    def test_an_inconclusive_error_is_unknown_in_the_cbom(self):
+        # A probe whose TLS 1.0 offer failed with an unreachable network
+        # (no refusal kind): the result has None, and the CBOM says
+        # neither accepts nor refuses it
+        def handshake(context, host, port, timeout, name, address=None):
+            if (context.minimum_version, context.maximum_version) \
+                    == (V.TLSv1, V.TLSv1):
+                raise OSError("network unreachable")
+            raise ALERT
+        with mock.patch.object(probe, "_handshake", handshake):
+            result = probe.probe_port("h", 1, ciphers=True)
+        self.assertIsNone(result["offers"]["TLSv1.0"])
+        self.assertIs(result["offers"]["TLSv1.1"], False)
+        document, _ = self.document({}, whole=result)
+        properties = {p["name"]: p["value"]
+                      for p in self.protocol(document)["properties"]}
+        self.assertNotIn("TLSv1.0", properties.get("mast:refuses", ""))
+        self.assertNotIn("TLSv1.0", properties.get("mast:accepts", ""))
+        self.assertIn("TLSv1.1", properties["mast:refuses"])
+        self.assertTrue(properties["mast:ciphers-status.TLSv1.0"]
+                        .startswith("unknown"))
 
     def test_an_old_result_without_status_is_not_refused(self):
         self.assertEqual(export.cipher_status(
@@ -1182,3 +1213,32 @@ class TestStatusEndToEnd(SqliteCase):
             probe.probe(appliances=["port1"], timeout=1)
         latest = probe.latest_results([registry.by_name("port1").id])
         self.assertIn("allow", latest[0]["result"]["error"])
+
+    def test_a_setup_error_gives_a_result_with_nothing_tried(self):
+        # The local TLS context cannot be made: probe_port answers, with
+        # every offer and suite unknown, and does not raise
+        with mock.patch.object(probe, "_context",
+                               side_effect=ssl.SSLError("no context")), \
+                mock.patch.object(probe, "_handshake",
+                                  side_effect=AssertionError("none")):
+            found = probe.probe_port("h", 1, ciphers=True)
+        self.assertFalse(found["ok"])
+        self.assertIn("cannot make the TLS context", found["error"])
+        self.assertEqual({v for v in found["offers"].values()}, {None})
+        for version, item in found["ciphers"].items():
+            self.assertEqual((item["status"], item["tried"]),
+                             ("unknown", 0), version)
+
+    def test_a_setup_error_is_saved_by_the_command(self):
+        self.endpoint([(ipaddress.ip_network("127.0.0.0/8"), None)])
+        with mock.patch.object(probe, "_context",
+                               side_effect=ssl.SSLError("no context")):
+            result = probe.probe(appliances=["port1"], timeout=1)
+        self.assertEqual(result.outcomes(), [False])
+        latest = probe.latest_results([registry.by_name("port1").id])
+        self.assertEqual(len(latest), 1)
+        self.assertIn("cannot make the TLS context",
+                      latest[0]["result"]["error"])
+        self.assertEqual({v for v in latest[0]["result"]["offers"].values()},
+                         {None})
+
