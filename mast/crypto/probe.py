@@ -290,7 +290,7 @@ def refusal_kind(exc):
 
 
 def _suites_of(accepted, unknown, candidates, handshakes, note=None,
-               status=None):
+               status=None, tried=None):
     """The result for one version. `status` is `complete` (each suite is
     in `accepted` or the server answered the list that held it with the
     alert that it has none), `refused` (the server refused the version
@@ -298,8 +298,10 @@ def _suites_of(accepted, unknown, candidates, handshakes, note=None,
     same, by a reset or a close: the usual way of an old server, but
     not proof), `partial` (some suites are unknown) or `unknown` (none
     could be tried). `candidates` is the number of suites in the sweep:
-    `tried` is `candidates - len(unknown)`, and only `complete` and
-    `refused` mean that every candidate got a definite answer."""
+    `tried` is how many of them were tried: `candidates - len(unknown)`,
+    unless no sweep ran (a version refused by a reset or a close has no
+    unknown suite and none tried), and only `complete` and `refused` mean
+    that every candidate got a definite answer."""
     if status is None:
         if unknown:
             status = "partial" if accepted or handshakes else "unknown"
@@ -310,7 +312,8 @@ def _suites_of(accepted, unknown, candidates, handshakes, note=None,
     return {"status": status, "accepted": list(accepted),
             "unknown": list(unknown),
             "complete": status in ("complete", "refused"),
-            "candidates": candidates, "tried": candidates - len(unknown),
+            "candidates": candidates,
+            "tried": candidates - len(unknown) if tried is None else tried,
             "note": note,
             "handshakes": handshakes}
 
@@ -368,25 +371,30 @@ def probe_ciphers(host, port, version, timeout=10, server_name=None,
                           NO_SUITES)
     limit = limit or total + 1
     accepted, handshakes = [], 0
+
+    def partial(note):
+        # What the suites that are left could not say: the suite that the
+        # version offer agreed is accepted all the same
+        got = accepted + ([known] if known and known not in accepted
+                          else [])
+        return _suites_of(got, [s for s in left if s not in got], total,
+                          handshakes, note)
     while left:
         if handshakes >= limit:
-            return _suites_of(accepted, left, total, handshakes,
-                              "stopped after {} handshakes".format(limit))
-        remaining = None if deadline is None else deadline - time.monotonic()
-        if remaining is not None and remaining <= 0:
-            return _suites_of(accepted, left, total, handshakes,
-                              "the deadline for the port ended")
+            return partial("stopped after {} handshakes".format(limit))
         try:
             context = _suite_context(version, left)
         except (ssl.SSLError, ValueError, LookupError, AttributeError) \
                 as exc:
             # Our own setup, not the server
-            return _suites_of(accepted, left, total, handshakes,
-                              "cannot offer these suites: " + _error(exc))
+            return partial("cannot offer these suites: " + _error(exc))
+        # Checked after everything that can take time, right before the
+        # handshake: none starts after the deadline. One that has started
+        # runs to its own timeout.
+        if deadline is not None and time.monotonic() >= deadline:
+            return partial("the deadline for the port ended")
         handshakes += 1
         try:
-            # A handshake that starts before the deadline may run to its
-            # own timeout: the deadline only stops new ones
             suite = _handshake(context, host, port, timeout, name,
                                address)["cipher"]
         except OSError as exc:
@@ -399,22 +407,19 @@ def probe_ciphers(host, port, version, timeout=10, server_name=None,
                 if known:
                     # The version was accepted with the default list,
                     # and this list was not: keep what is known
-                    return _suites_of([known],
-                                      [s for s in left if s != known],
-                                      total, handshakes, (
+                    return partial(
                         "refused the list of {} suites that it was "
                         "offered (a hello that is too large?): {}".format(
-                            len(left), _error(exc))))
+                            len(left), _error(exc)))
                 return _suites_of((), (), total, handshakes,
                                   _error(exc), "refused")
-            # A timeout, a reset, a close, a failure to connect
-            return _suites_of(accepted, left, total, handshakes,
-                              _error(exc))
+            # A timeout, a reset, a close, a failure to connect, or an
+            # alert that is not "no cipher"
+            return partial(_error(exc))
         if suite not in left:
             # A server that picks what it was not offered
-            return _suites_of(accepted, left, total, handshakes,
-                              "picked {}, which was not offered".format(
-                                  suite))
+            return partial("picked {}, which was not offered".format(
+                suite))
         accepted.append(suite)
         left.remove(suite)
     return _suites_of(accepted, (), total, handshakes)
@@ -462,13 +467,17 @@ def probe_port(host, port, timeout=10, server_name=None, address=None,
              "python": "{}.{}.{}".format(*sys.version_info[:3]),
              "openssl": ssl.OPENSSL_VERSION}
     end = None if not deadline else time.monotonic() + deadline
+    silent = False
     try:
         first = _handshake(_context(), host, port, timeout, name, address)
     except ssl.SSLError as exc:
         # TLS, but not what a default client offers (TLS 1.0 only, for
-        # example): the offers say more
+        # example): the offers say more. An end of the stream or a close
+        # with no alert is not that: nothing shows that the server speaks
+        # TLS, until an offer is accepted
         found["error"] = _error(exc)
         first = None
+        silent = refusal_kind(exc) == "close"
     except OSError as exc:
         # Nothing to talk to: no version or suite could be tried, which
         # is not the same as the port refusing them
@@ -491,6 +500,7 @@ def probe_port(host, port, timeout=10, server_name=None, address=None,
             found["offers"][offer] = None
             found["notes"][offer] = str(exc)
             continue
+        # Right before the handshake starts, after the context is made
         if end is not None and time.monotonic() >= end:
             found["offers"][offer] = None
             found["notes"][offer] = DEADLINE_NOTE.format(deadline)
@@ -513,6 +523,15 @@ def probe_port(host, port, timeout=10, server_name=None, address=None,
             found["notes"][offer] = "refused ({}): {}".format(
                 kind, _error(exc)) if kind else _error(exc)
     if ciphers:
+        if silent and not any(v is True for v in found["offers"].values()):
+            # The first handshake ended with no alert, and no offer was
+            # accepted: a reset or a close of a version is not shown to
+            # be a refusal by a server that speaks TLS
+            for offer in kinds:
+                if kinds[offer] in ("reset", "close"):
+                    kinds[offer] = None
+                    found["notes"][offer] += (
+                        " (the first handshake closed with no alert too)")
         for offer, version in CIPHER_VERSIONS:
             found["ciphers"][offer] = _version_ciphers(
                 version, found["offers"].get(offer), kinds.get(offer),
@@ -555,9 +574,10 @@ def _version_ciphers(version, accepted, kind, note, probe):
             return _suites_of((), (), len(candidates), 0, note, "refused")
         return probe()
     if accepted is False and kind in ("reset", "close"):
-        found = _suites_of((), (), len(candidates), 0, note,
-                           "refused (connection closed)")
-        return found
+        # No sweep ran: the server did not answer for any suite, so none
+        # counts as tried
+        return _suites_of((), (), len(candidates), 0, note,
+                          "refused (connection closed)", tried=0)
     return unknown
 
 

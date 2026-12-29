@@ -589,8 +589,9 @@ def cbom(snapshots, now=None):
                     continue
                 status = cipher_status(found)
                 # How many of the candidates got an answer, in every state
-                tested = (found.get("candidates") or 0) - len(
-                    found.get("unknown") or ())
+                tested = found["tried"] if found.get("tried") is not None \
+                    else (found.get("candidates") or 0) - len(
+                        found.get("unknown") or ())
                 value = status
                 if found.get("candidates"):
                     value += ": {} of {} suites tried".format(

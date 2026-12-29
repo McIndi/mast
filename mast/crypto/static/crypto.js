@@ -804,7 +804,8 @@ function cipherCell(row) {
         const label = {complete: "complete", refused: "refused (TLS alert)", partial: "partial",
                        unknown: "not tried"}[status] || status;
         const tried = item.candidates
-            ? " · " + (item.candidates - (item.unknown || []).length) + " of " + item.candidates + " suites tried" : "";
+            ? " · " + (item.tried !== undefined && item.tried !== null ? item.tried : item.candidates - (item.unknown || []).length)
+                + " of " + item.candidates + " suites tried" : "";
         line.append(el("span", {className: "text-body-secondary small", title: item.note || ""},
             label + tried + (item.note && status !== "complete" ? " · " + item.note : "")));
         details.append(line);
