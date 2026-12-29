@@ -333,6 +333,13 @@ def _found_output(output, secret):
         _count_only(output).strip() if secret else output)
 
 
+def _found_prompt(shown, secret):
+    """What is logged of a prompt: its length, and whether it asks for
+    a secret, not its text."""
+    return "Found prompt of {} characters, secret: {}".format(
+        len(shown), secret)
+
+
 def _main(params, env, recorder):
     domain = params.domain
     input_file = params.input_file
@@ -340,7 +347,7 @@ def _main(params, env, recorder):
     log = make_logger("ssh")
     prompt, shown, asks, change = initialize_appliances(
         env, domain, timeout=timeout)
-    log.info(f"Found prompt: {shown}")
+    log.info(_found_prompt(shown, asks))
     global _input
     _input = Input(prompt)
     _input.set(prompt, shown, asks, change)
@@ -365,7 +372,7 @@ def _main(params, env, recorder):
                 log.info(_found_output(output, secret))
                 prompt, shown, asks, change = _next_prompt(
                     responses, output, secret)
-                log.debug(f"Found prompt: {shown}")
+                log.debug(_found_prompt(shown, asks))
                 _input.set(prompt, shown, asks, change)
                 # output = '\n'.join(output.splitlines()[:-1]) + '\n'
                 display_output(
