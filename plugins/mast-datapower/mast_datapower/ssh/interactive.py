@@ -117,7 +117,9 @@ def _next_prompt(responses, output, after_secret):
 
 def initialize_appliances(env, domain='default', timeout=120):
     """This initiates an ssh session, extracts the prompt and
-    displays the initial output."""
+    displays the initial output. It returns what `_next_prompt` does
+    for the responses of the appliances: if any of them asks for a
+    password, the first line is secret for all of them."""
     responses = []
     for appliance in env.each():
         _resp = appliance.ssh_connect(domain=domain, timeout=timeout)
@@ -127,10 +129,10 @@ def initialize_appliances(env, domain='default', timeout=120):
             _resp = _resp.replace(password, "*"*8)
         responses.append(_resp)
     output = format_output(responses, env)
-    prompt = output.splitlines()[-1:][0] + ' '
+    found = _next_prompt(responses, output, False)
     output = '\n'.join(output.splitlines()[:-1]) + '\n'
     display_output(output)
-    return prompt
+    return found
 
 
 def issue_command(command, env, timeout=60, secret=False):
@@ -329,10 +331,12 @@ def _main(params, env, recorder):
     input_file = params.input_file
     timeout = params.timeout
     log = make_logger("ssh")
-    prompt = initialize_appliances(env, domain, timeout=timeout)
-    log.info(f"Found prompt: {prompt}")
+    prompt, shown, asks, change = initialize_appliances(
+        env, domain, timeout=timeout)
+    log.info(f"Found prompt: {shown}")
     global _input
     _input = Input(prompt)
+    _input.set(prompt, shown, asks, change)
     if input_file:
         log.info(f"Found input_file: {input_file}")
         display_output(f"Found input_file: {input_file}")

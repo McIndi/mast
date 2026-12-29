@@ -290,7 +290,8 @@ class TestMastSsh(WebCase):
         params = mock.Mock(domain="default", input_file=input_file,
                            timeout=5)
         with mock.patch.object(interactive, "initialize_appliances",
-                               return_value="Password: "), \
+                               return_value=("Password: ", "Password: ",
+                                             True, False)), \
                 mock.patch.object(interactive, "getpass",
                                   return_value=self.secret), \
                 mock.patch.object(
@@ -369,7 +370,8 @@ class TestMastSsh(WebCase):
         shown = []
         params = mock.Mock(domain="default", input_file=None, timeout=5)
         with mock.patch.object(interactive, "initialize_appliances",
-                               return_value="xi52# "), \
+                               return_value=("xi52# ", "xi52# ",
+                                             False, False)), \
                 mock.patch.object(interactive, "getpass", hidden), \
                 mock.patch.object(interactive, "issue_command", issue), \
                 mock.patch.object(interactive, "display_output",
@@ -388,6 +390,68 @@ class TestMastSsh(WebCase):
         self.assertNotIn(secret, text)
         self.assertNotIn("syn-prompt-7", text)
 
+    def run_startup(self, input_file=None):
+        """_main with two appliances that answer the login with
+        different prompts: only the second asks for a password. The first
+        line (typed, or from `input_file`) is a synthetic secret."""
+        from mast_datapower.ssh import interactive
+        secret = "Syn-Typed-Secret-8"
+        records = self.capture()
+        calls, asked, shown = [], [], []
+        one = mock.Mock(hostname="dp1", credentials="admin:pw-one")
+        one.ssh_connect.return_value = "Welcome\nsyn-prompt-7#"
+        two = mock.Mock(hostname="dp2", credentials="admin:pw-two")
+        two.ssh_connect.return_value = "Welcome\nPassword:"
+        env = mock.Mock()
+        env.appliances = [one, two]
+        env.each.return_value = [one, two]
+
+        def issue(command, env, timeout=60, secret=False):
+            calls.append((command, secret))
+            return ["echo x\nsyn-prompt-7#"] * 2
+
+        def hidden(prompt):
+            asked.append(("getpass", prompt))
+            return secret
+
+        def ask(prompt):
+            asked.append(("input", prompt))
+            raise SystemExit
+
+        params = mock.Mock(domain="default", input_file=input_file,
+                           timeout=5)
+        with mock.patch.object(interactive, "getpass", hidden), \
+                mock.patch.object(interactive, "issue_command", issue), \
+                mock.patch.object(interactive, "display_output",
+                                  side_effect=shown.append), \
+                mock.patch("builtins.input", ask):
+            with self.assertRaises(SystemExit):
+                interactive._main(params, env, None)
+        text = "".join(shown) + "\n".join(r.getMessage() for r in records)
+        self.assertNotIn(secret, text)
+        return calls, asked, text, secret
+
+    def test_a_password_prompt_of_one_appliance_at_the_start_is_secret(self):
+        calls, asked, text, secret = self.run_startup()
+        # Read with no echo, under the fixed prompt, and sent as a secret
+        # to both appliances
+        self.assertEqual(asked[0], ("getpass", "Password: "))
+        self.assertEqual(calls, [(secret, True)])
+        # Then the fixed prompt, not the one of the appliances
+        self.assertEqual(asked[1], ("input", "[appliance]> "))
+        self.assertNotIn("syn-prompt-7#" + " ", [a[1] for a in asked])
+
+    def test_the_same_at_the_start_for_a_line_of_the_input_file(self):
+        path = os.path.join(tempfile.mkdtemp(dir=self.tmp), "in.txt")
+        with open(path, "w") as handle:
+            handle.write("Syn-Typed-Secret-8\n")
+        calls, asked, text, secret = self.run_startup(path)
+        self.assertEqual(calls, [(secret + "\n", True)])
+        # The only line asked for is after the file, under the fixed prompt
+        self.assertEqual(asked, [("input", "[appliance]> ")])
+        self.assertIn("[appliance]> ", text)
+        self.assertNotIn("Found command: " + secret, text)
+
     def test_a_line_of_the_input_file_is_shown_when_it_is_not_secret(self):
         from mast_datapower.ssh import interactive
         path = os.path.join(tempfile.mkdtemp(dir=self.tmp), "in.txt")
@@ -396,7 +460,8 @@ class TestMastSsh(WebCase):
         shown = []
         params = mock.Mock(domain="default", input_file=path, timeout=5)
         with mock.patch.object(interactive, "initialize_appliances",
-                               return_value="xi52# "), \
+                               return_value=("xi52# ", "xi52# ",
+                                             False, False)), \
                 mock.patch.object(interactive, "issue_command",
                                   return_value=["12:00\nxi52# "]), \
                 mock.patch.object(interactive, "display_output",
