@@ -888,7 +888,8 @@ class TestExport(InventoryCase):
                 self.assertEqual(book.sheetnames,
                                  ["Summary", "Certificates", "Keys",
                                   "Credentials", "TLS profiles",
-                                  "Listeners", "Files", "Findings"])
+                                  "Listeners", "Files", "Findings",
+                                  "TLS endpoints"])
                 self.assertEqual(book["Certificates"].max_row, 4)
                 self.assertIn("Listening", next(book["Listeners"].values))
                 # The summary says what each sheet has of the snapshot
