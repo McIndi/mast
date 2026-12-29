@@ -399,9 +399,9 @@ class TestMastSsh(WebCase):
         records = self.capture()
         calls, asked, shown = [], [], []
         one = mock.Mock(hostname="dp1", credentials="admin:pw-one")
-        one.ssh_connect.return_value = "Welcome\nsyn-prompt-7#"
+        one.ssh_connect.return_value = "Welcome one\nsyn-prompt-7#"
         two = mock.Mock(hostname="dp2", credentials="admin:pw-two")
-        two.ssh_connect.return_value = "Welcome\nPassword:"
+        two.ssh_connect.return_value = "Welcome two\nPassword:"
         env = mock.Mock()
         env.appliances = [one, two]
         env.each.return_value = [one, two]
@@ -427,6 +427,14 @@ class TestMastSsh(WebCase):
                 mock.patch("builtins.input", ask):
             with self.assertRaises(SystemExit):
                 interactive._main(params, env, None)
+        # The startup display is what the first call of display_output
+        # got: it names the appliances and has none of their prompts
+        self.display = shown[0]
+        self.assertEqual(
+            self.display, "\n\ndp1\n----\n\nWelcome one\n\ndp2\n----\n\n"
+                          "Welcome two\n\n")
+        for prompt in ("syn-prompt-7", "Password:", "> "):
+            self.assertNotIn(prompt, self.display)
         text = "".join(shown) + "\n".join(r.getMessage() for r in records)
         self.assertNotIn(secret, text)
         return calls, asked, text, secret

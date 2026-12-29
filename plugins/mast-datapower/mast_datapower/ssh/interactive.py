@@ -130,8 +130,15 @@ def initialize_appliances(env, domain='default', timeout=120):
         responses.append(_resp)
     output = format_output(responses, env)
     found = _next_prompt(responses, output, False)
-    output = '\n'.join(output.splitlines()[:-1]) + '\n'
-    display_output(output)
+    # What is shown has no prompt: the prompt of each appliance is taken
+    # out of its own response, before the responses are merged
+    bodies = ['\n'.join(r.splitlines()[:-1]) for r in responses]
+    if compare(bodies):
+        shown = bodies[0] + '\n'
+    else:
+        # Without the generic prompt that format_output ends with
+        shown = format_output(bodies, env)[:-len('> ')]
+    display_output(shown)
     return found
 
 
