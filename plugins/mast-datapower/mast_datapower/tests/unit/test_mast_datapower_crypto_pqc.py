@@ -364,11 +364,11 @@ class TestPqcRules(PostureCase):
         self.assertEqual({f[2].rsplit("/", 1)[1]: f[1] for f in found},
                          {"rsa2048": "info", "rsa4096": "info",
                           "short": "info"})
-        # In 2029 the RSA 2048 one (deprecated after 2030) is medium, in
-        # 2031 high; the 4096 one waits for 2035
-        for year, severities in ((2029, ("medium", "info")),
-                                 (2031, ("high", "info")),
-                                 (2032, ("high", "low")),
+        # NIST IR 8547 (final): every RSA key is deprecated after 2030,
+        # whatever its size, and disallowed after 2035. In 2029 both
+        # are medium, from 2031 high
+        for year, severities in ((2029, ("medium", "medium")),
+                                 (2031, ("high", "high")),
                                  (2036, ("high", "high"))):
             with self.subTest(year=year):
                 when = T0.replace(year=year)

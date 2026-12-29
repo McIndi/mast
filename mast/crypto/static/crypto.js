@@ -279,7 +279,7 @@ q("[data-run-daily]").addEventListener("click", async () => {
     }
 });
 
-// Export is offered once there is a snapshot that worked. The page starts
+// Export is offered once there is a snapshot that worked, or a probe result. The page starts
 // with the state of the server; each overview brings it up to date.
 function exportable(on) {
     q("[data-export-button]").disabled = !on;
@@ -758,6 +758,31 @@ function offer(row, name, label, bad) {
     return el("span", {className: "badge text-bg-secondary me-1", title: note || "not tried"}, (label || name) + " ?");
 }
 
+const KEX_BADGE = {
+    "classical only": "text-bg-warning", "hybrid": "text-bg-success", "ML-KEM only": "text-bg-success",
+    "unknown": "text-bg-secondary"};
+
+function pqcCell(row) {
+    // The key exchange that the server accepts, and the key of its certificate, with the dates of NIST IR 8547
+    const kex = row.pqc_key_exchange || "unknown";
+    const cert = row.pqc_certificate || "unknown";
+    const dates = row.ir8547 || {};
+    const title = "NIST IR 8547. Key exchange: " + (dates.key_exchange || "no date known") +
+        ". Certificate key: " + (dates.certificate_key || "no date known") +
+        ". Certificate signature: " + (dates.certificate_signature || "no date known") + ".";
+    // Three states of the cipher suites that the server accepts: not recorded, partial, and complete (with some, or none)
+    const state = row.cipher_inventory || "missing";
+    const stateText = {
+        "missing": "cipher suites: not recorded", "partial": "cipher suites: partial list",
+        "complete": "cipher suites: complete", "complete-empty": "cipher suites: complete, none accepted"}[state] || state;
+    const suites = el("div", {className: "small " + (state === "partial" ? "text-warning-emphasis" : "text-body-secondary"),
+                              title: row.accepted_ciphers || ""}, stateText);
+    return el("span", {title: title},
+        el("span", {className: "badge me-1 " + (KEX_BADGE[kex] || "text-bg-secondary")}, kex),
+        el("span", {className: "badge " + (cert.startsWith("post-quantum") ? "text-bg-success" : "text-bg-light")}, cert),
+        suites);
+}
+
 function targetText(target) {
     if (target.kind === "listener") return target.class + " " + target.name + " (" + target.domain + ")";
     return target.name || target.kind || "";
@@ -783,7 +808,7 @@ async function loadProbe() {
     const body = q("[data-p-rows]");
     body.replaceChildren();
     if (!answer.results.length) {
-        body.append(el("tr", {}, el("td", {colSpan: 9, className: "text-body-secondary"}, "No probe yet.")));
+        body.append(el("tr", {}, el("td", {colSpan: 10, className: "text-body-secondary"}, "No probe yet.")));
     }
     for (const row of answer.results) {
         const negotiated = row.ok ? el("span", {}, [row.protocol, row.group].filter(Boolean).join(" · "),
@@ -801,7 +826,9 @@ async function loadProbe() {
             el("td", {}, reached ? el("span", {}, ...HYBRID.map((g) => offer(row, g)), offer(row, "MLKEM768")) : ""),
             el("td", {}, reached ? offer(row, "classical", "classical") : ""),
             el("td", {}, reached ? el("span", {}, offer(row, "TLSv1.0", "1.0", true), offer(row, "TLSv1.1", "1.1", true)) : ""),
-            el("td", {className: "mast-cell"}, cert), el("td", {}, job)));
+            el("td", {className: "mast-cell"}, cert),
+            el("td", {className: "mast-cell"}, pqcCell(row)),
+            el("td", {}, job)));
     }
 }
 

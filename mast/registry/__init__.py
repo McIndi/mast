@@ -509,6 +509,15 @@ def add(name, kind, address=None, attributes=None, notes="",
     * `credential_types`: The types of stored credential that it takes,
     of those of the kind; None for all of them.
     """
+    prepared = _prepare_add(name, kind, address, attributes, notes,
+                            credential_types)
+    with db.session() as session:
+        return _insert(session, prepared)
+
+
+def _prepare_add(name, kind, address, attributes, notes, credential_types):
+    """Check one target to add, without the database: the values for
+    `_insert`. Raises `InvalidValue`."""
     _check_name(name)
     found = plugins.kinds().get(kind)
     if found is None:
@@ -526,23 +535,76 @@ def add(name, kind, address=None, attributes=None, notes="",
     credential_types = _check_credential_types([kind], credential_types)
     address = _check_address(address or name)
     _check_endpoint(kind, address, values)
+    return (name, kind, address, values, credential_types, found.version,
+            notes or "")
+
+
+def _insert(session, prepared):
+    """Add one prepared target in `session`; the caller commits."""
+    name, kind, address, values, credential_types, version, notes = prepared
     now = _now()
-    with db.session() as session:
+    if _target(session, name) or _fleet(session, name):
+        raise NameTaken("The name {} is taken.".format(name))
+    record = TargetRecord(
+        name=name, kind=kind, address=address, attributes=values,
+        credential_types=credential_types,
+        schema_version=version, revision=1, notes=notes,
+        created_at=now, updated_at=now)
+    session.add(record)
+    session.flush()
+    _add_trust(session, record, kind, "")
+    session.flush()
+    _event(session, "target.add", "target:" + name, kind=kind,
+           address=address, attributes=values,
+           credential_types=credential_types)
+    return _view(session, record)
+
+
+def check_new(name, kind, address=None, attributes=None, notes=""):
+    """
+    _function_: `mast.registry.check_new(name, kind, address=None,
+    attributes=None, notes="")`
+
+    Everything that `add` checks before it writes, and writes nothing:
+    the name, the kind, the attributes, the address, the rule of
+    `[probe] allow` for an endpoint, and that no target or fleet has the
+    name. Raises `InvalidValue` or `NameTaken`, as `add` does.
+    """
+    prepared = _prepare_add(name, kind, address, attributes, notes, None)
+    with db.session(write=False) as session:
         if _target(session, name) or _fleet(session, name):
             raise NameTaken("The name {} is taken.".format(name))
-        record = TargetRecord(
-            name=name, kind=kind, address=address, attributes=values,
-            credential_types=credential_types,
-            schema_version=found.version, revision=1, notes=notes or "",
-            created_at=now, updated_at=now)
-        session.add(record)
-        session.flush()
-        _add_trust(session, record, kind, "")
-        session.flush()
-        _event(session, "target.add", "target:" + name, kind=kind,
-               address=address, attributes=values,
-               credential_types=credential_types)
-        return _view(session, record)
+    return prepared
+
+
+def add_many(items):
+    """
+    _function_: `mast.registry.add_many(items)`
+
+    Add several targets in one transaction: all of them, or none (a
+    failure of any, such as a name that another process took meanwhile,
+    rolls back every one). `items` are `(name, kind, address,
+    attributes, notes)`; each is checked as `add` checks it, before the
+    transaction starts. Returns the `Target` of each. Raises
+    `InvalidValue` or `NameTaken` with the name in the message.
+    """
+    prepared = []
+    for name, kind, address, attributes, notes in items:
+        try:
+            prepared.append(_prepare_add(name, kind, address, attributes,
+                                         notes, None))
+        except RegistryError as exc:
+            raise type(exc)("{}: {}".format(name, exc)) from None
+    found = []
+    with db.session() as session:
+        for one in prepared:
+            try:
+                found.append(_insert(session, one))
+            except RegistryError as exc:
+                if str(exc).startswith(one[0]):
+                    raise
+                raise type(exc)("{}: {}".format(one[0], exc)) from None
+    return found
 
 
 _ALL = object()

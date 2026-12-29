@@ -157,6 +157,10 @@ PAGES = {
 }
 
 CLI_ONLY = {
+    "core.add-endpoint-targets":
+        "It reads a file of host:port lines on the MAST host and adds up "
+        "to 1000 endpoint targets in one step; the web UI adds a target "
+        "at a time (Targets page).",
     "core.audit-webhooks":
         "It shows the secret of each webhook of the audit trail, which the "
         "web UI never handles: only the owner of the MAST home reads it.",

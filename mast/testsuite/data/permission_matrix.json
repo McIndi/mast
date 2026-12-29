@@ -1,5 +1,5 @@
 {
- "commands": 295,
+ "commands": 296,
  "profiles": {
   "admin": {
    "actions": [
@@ -22,6 +22,7 @@
    ],
    "w": [
     "mast/core/add-credential",
+    "mast/core/add-endpoint-targets",
     "mast/core/add-first-admin",
     "mast/core/add-fleet",
     "mast/core/add-group",
@@ -319,6 +320,7 @@
    ],
    "x": [
     "mast/core/add-credential",
+    "mast/core/add-endpoint-targets",
     "mast/core/add-first-admin",
     "mast/core/add-fleet",
     "mast/core/add-group",
