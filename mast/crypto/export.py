@@ -252,6 +252,28 @@ def _get(item, key):
     return item.get(key) if isinstance(item, dict) else getattr(item, key, None)
 
 
+# The versions whose cipher suites the probe keeps (mast.crypto.probe)
+_PROBED_VERSIONS = ("TLSv1.0", "TLSv1.1", "TLSv1.2", "TLSv1.3")
+
+
+def cipher_status(found):
+    """
+    _function_: `mast.crypto.export.cipher_status(found)`
+
+    The status of the suites of one version in a probe result
+    (`mast.crypto.probe.probe_ciphers`): `complete`, `refused` (a TLS
+    alert), `refused (connection closed)` (a reset or a close),
+    `partial` or `unknown`. A result from before the status was kept has
+    none: it is `complete` if its `complete` is true (never `refused`:
+    nothing says why it has no suites), else `partial` or `unknown`.
+    """
+    if found.get("status"):
+        return found["status"]
+    if found.get("complete", True):
+        return "complete"
+    return "partial" if found.get("accepted") else "unknown"
+
+
 def _version(protocol):
     """`1.3` of `TLSv1.3`, `3.0` of `SSLv3`."""
     return protocol.replace("TLSv", "").replace("SSLv3", "3.0")
@@ -277,7 +299,13 @@ def cbom(snapshots, now=None):
     * a `file` for each file, with what uses it (`mast:unused` if
     nothing does and its users are known);
     * a `protocol` for each port that the TLS probe reached, with what
-    it negotiated, the certificates it served and what it accepted;
+    it negotiated, the cipher suites that it accepted on that version (in
+    `cipherSuites`) and, for each version, `mast:ciphers-status.<version>`
+    (`complete`, `refused` by a TLS alert, `refused (connection closed)` by a
+    reset or a close, `partial` or `unknown`, and how many suites were
+    tried), `mast:ciphers.<version>` (the suites
+    accepted) and `mast:ciphers-unknown.<version>` (the suites that could
+    not be tried: never counted as refused), the certificates it served and what it accepted;
     * the relations as `dependencies`;
     * the findings of the posture rules as `vulnerabilities`.
 
@@ -490,9 +518,21 @@ def cbom(snapshots, now=None):
             protocol = {"type": "tls"}
             if result.get("protocol"):
                 protocol["version"] = _version(result["protocol"])
-            if result.get("cipher"):
-                protocol["cipherSuites"] = [
-                    cipher_suite(suites.iana_name(result["cipher"]))]
+            # The suites of the version that the default client
+            # negotiated: its own suite first, then the others that the
+            # probe found accepted on that version. The other versions
+            # have properties (CycloneDX has one version for a protocol).
+            ciphers = result.get("ciphers") or {}
+            names = [suites.iana_name(result["cipher"])] \
+                if result.get("cipher") else []
+            if result.get("protocol") in _PROBED_VERSIONS:
+                for suite in (ciphers.get(result["protocol"]) or {}).get(
+                        "accepted") or ():
+                    suite_name = suites.iana_name(suite)
+                    if suite_name not in names:
+                        names.append(suite_name)
+            if names:
+                protocol["cipherSuites"] = [cipher_suite(n) for n in names]
             uses = []
             if result.get("group"):
                 group = result["group"]
@@ -540,6 +580,40 @@ def cbom(snapshots, now=None):
                 if value:
                     properties.append({"name": "mast:" + name,
                                        "value": str(value)})
+            # Each version: what was tried and what it found. A version
+            # that was not tried, or tried in part, says so: absent
+            # suites are not refused ones.
+            for version in _PROBED_VERSIONS:
+                found = ciphers.get(version)
+                if not found:
+                    continue
+                status = cipher_status(found)
+                # How many of the candidates got an answer, in every state
+                tested = found["tried"] if found.get("tried") is not None \
+                    else (found.get("candidates") or 0) - len(
+                        found.get("unknown") or ())
+                value = status
+                if found.get("candidates"):
+                    value += ": {} of {} suites tried".format(
+                        tested, found["candidates"])
+                if found.get("note"):
+                    value += " ({})".format(found["note"])
+                properties.append({"name": "mast:ciphers-status." + version,
+                                   "value": value})
+                if found.get("accepted"):
+                    properties.append({
+                        "name": "mast:ciphers." + version,
+                        "value": ", ".join(suites.iana_name(c)
+                                           for c in found["accepted"])})
+                if found.get("unknown"):
+                    # A version that was not tried at all has every
+                    # candidate here: a count, the status has the rest
+                    properties.append({
+                        "name": "mast:ciphers-unknown." + version,
+                        "value": ", ".join(suites.iana_name(c)
+                                           for c in found["unknown"])
+                        if len(found["unknown"]) <= 10 else
+                        "{} suites".format(len(found["unknown"]))})
             components.append({
                 "type": "cryptographic-asset", "bom-ref": ref,
                 "name": "{} (probed)".format(where),
