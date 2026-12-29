@@ -8,14 +8,14 @@ The installers (the zip files) also carry the Python runtime and all packages. T
 
 ## Packages that needed a review
 
-Grant ruled on each of these on 2026-12-27. The entries are in `REVIEWED_PACKAGES` of `tools/check_licenses.py`.
+Grant ruled on each of these on 2026-12-27. The follow-up of 2026-12-28 (PR 267) changed the licence that we record for paramiko to LGPL-2.1-or-later. The entries are in `REVIEWED_PACKAGES` of `tools/check_licenses.py`.
 
 | Package | Version | Licence we use | Licence text | Source |
 |---|---|---|---|---|
 | CherryPy | 18.10.0 | BSD-3-Clause | `licenses/BSD-3-Clause-CherryPy.txt` | [cherrypy-18.10.0.tar.gz](https://files.pythonhosted.org/packages/93/e8/2f7ef142d1962d08a8885c4c9942212abecad6a80ccdd1620fd1f5c993fd/cherrypy-18.10.0.tar.gz) |
 | certifi | 2026.10.23 | MPL-2.0 | `licenses/MPL-2.0.txt` | [certifi-2026.10.23.tar.gz](https://files.pythonhosted.org/packages/fd/11/b524cbd9bbdaca58608e4cf4053fd463417549e1959fa8d3aa18319f9555/certifi-2026.10.23.tar.gz) |
 | dulwich | 1.2.21 | Apache-2.0 (our choice, see below) | `licenses/Apache-2.0.txt` | [dulwich-1.2.21.tar.gz](https://files.pythonhosted.org/packages/01/d1/01adf1db003374db4c2a70f7bae757ddfc39a33d9fb5ab765522b4d339e6/dulwich-1.2.21.tar.gz) |
-| paramiko | 5.1.0 | LGPL-2.1 | `licenses/LGPL-2.1.txt` | [paramiko-5.1.0.tar.gz](https://files.pythonhosted.org/packages/76/cb/b1fde76618d84b1acf54d3d03d2b833ba5878afd12b9899346cc080f209d/paramiko-5.1.0.tar.gz) |
+| paramiko | 5.1.0 | LGPL-2.1-or-later | `licenses/LGPL-2.1.txt` | [paramiko-5.1.0.tar.gz](https://files.pythonhosted.org/packages/76/cb/b1fde76618d84b1acf54d3d03d2b833ba5878afd12b9899346cc080f209d/paramiko-5.1.0.tar.gz) |
 | psycopg | 3.3.9 | LGPL-3.0-only | `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` | [psycopg-3.3.9.tar.gz](https://files.pythonhosted.org/packages/b4/74/ff710399dfa9fe9b546c2f5a05ea2f9b9d1dc2145c0b59e53a3fa2013679/psycopg-3.3.9.tar.gz) |
 | psycopg-binary | 3.3.9 | LGPL-3.0-only, with the libraries below | `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` | [psycopg_c-3.3.9.tar.gz](https://files.pythonhosted.org/packages/bc/2b/09dece13af82681cad81a70d21da76ecf37bc280a15693a3fe966751649f/psycopg_c-3.3.9.tar.gz), and [the tag 3.3.9](https://github.com/psycopg/psycopg/tree/3.3.9) |
 
@@ -45,7 +45,7 @@ The wheels of psycopg-binary carry copies of other projects' libraries. They are
 | `libcom_err-*.so.2.1` | libcom_err of e2fsprogs (CentOS 7) | MIT | CentOS 7 source package e2fsprogs |
 | `libldap-*.so.2.0.200`, `liblber-*.so.2.0.200` | OpenLDAP 2.6.16 | OpenLDAP Public License 2.8 | https://www.openldap.org/software/download/OpenLDAP/openldap-release/ |
 | `libsasl2-*.so.3.0.0` | Cyrus SASL 2.1.26 (CentOS 7) | BSD-style (CMU) | CentOS 7 source package cyrus-sasl |
-| `libkeyutils-*.so.1.5` | keyutils 1.5.8 (keyutils-libs-1.5.8-3.el7) | **LGPL-2.1-or-later** | keyutils-1.5.8-3.el7.src.rpm (see below) |
+| `libkeyutils-*.so.1.5` | keyutils 1.5.8 (keyutils-libs-1.5.8-3.el7) | **LGPL-2.0-or-later** | keyutils-1.5.8-3.el7.src.rpm (see below) |
 | `libcrypt-*.so.1` | libxcrypt 4.5.2 (inferred, see below) | **LGPL-2.1-or-later** | libxcrypt-4.5.2.tar.xz (see below) |
 
 Evidence for the two LGPL libraries, one line each:
@@ -73,14 +73,42 @@ The release build compares these strings with `sbom/bundled-libs.json` and fails
 
 The versions of the Windows DLLs are the product versions in the files.
 
+## Your rights to the LGPL parts
+
+These components are under the GNU Lesser General Public License (LGPL). Each is a separate work with its own licence from its authors:
+
+| Component | Licence | Text |
+|---|---|---|
+| paramiko 5.1.0 | LGPL-2.1-or-later | `licenses/LGPL-2.1.txt` |
+| psycopg 3.3.9 | LGPL-3.0-only | `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` |
+| psycopg-binary 3.3.9 | LGPL-3.0-only | `licenses/LGPL-3.0.txt`, `licenses/GPL-3.0.txt` |
+| libkeyutils 1.5.8 (Linux installers) | LGPL-2.0-or-later upstream, used under LGPL-2.1 | `licenses/LGPL-2.1.txt` |
+| libcrypt, libxcrypt 4.5.2 (inferred) (Linux installers) | LGPL-2.1-or-later | `licenses/LGPL-2.1.txt` |
+
+What the source files of each say. The 37 files of paramiko 5.1.0 that carry a licence header, and the files of the libxcrypt 4.5.2 source (the version of libxcrypt is inferred, see above), say "version 2.1 of the License, or (at your option) any later version". The keyutils 1.5.8 library files say "version 2 of the License, or (at your option) any later version": upstream, keyutils is LGPL-2.0-or-later. MAST uses keyutils under LGPL-2.1, as the "or later" wording allows, and `licenses/LGPL-2.1.txt` is the text that ships for it. The same holds for paramiko and libxcrypt. psycopg 3.3.9 declares LGPL-3.0-only in its metadata and has no "or later" header, so it stays LGPL-3.0-only.
+
+These are the only LGPL components that the review found. The inventory of each installer (`ZIPNAME_inventory.md`) lists every package with its licence.
+
+The LICENSE file of MAST covers MAST only. It does not cover these components. You have the rights below to each of them whatever licence you hold for MAST: the Business Source License in the `LICENSE` file, or a commercial licence.
+
+Each licence sets conditions on the terms under which MAST is given to you. They differ, so here they are one by one, in the words of the licence texts in the folder `licenses/`.
+
+- LGPL-2.1 section 6 (paramiko, libkeyutils, libcrypt): MAST may be given to you under terms of our choice "provided that the terms permit modification of the work for the customer's own use and reverse engineering for debugging such modifications".
+- LGPL-3.0 section 4 (psycopg, psycopg-binary): MAST may be given to you under terms of our choice "that, taken together, effectively do not restrict modification of the portions of the Library contained in the Combined Work and reverse engineering for debugging such modifications".
+- Relinking: the components ship as separate files that you can replace, and "Replacing a library" in the installation guide has the steps. Each licence sets out the ways to let you relink or recombine: LGPL-2.1 section 6 lists a to e, and LGPL-3.0 section 4d lists 0 and 1. This file does not say that a particular one is met.
+- Source: the written offer below.
+- Notices and licence texts: LGPL-3.0 section 4a asks for "prominent notice with each copy of the Combined Work that the Library is used in it and that the Library and its use are covered by this License", and section 4b for "a copy of the GNU GPL and this license document". LGPL-2.1 section 6 asks for the same notice and for a copy of the licence. This section is that notice, and the folder `licenses/` has the copies.
+
+The LGPL gives you the rights in each component. McIndi gives you the right to reverse engineer MAST for that debugging, because the LGPL requires it, whatever MAST licence you hold. This right is for that purpose only. Ask us if anything is unclear: security@mcindi.com.
+
 ## LGPL parts: how to replace them, and where the source is
 
-Every LGPL part of MAST is a separate file that you can replace.
+Every LGPL part of MAST is a separate file. You can replace it with a modified build of the same library that is interface-compatible with the version shipped.
 
-- paramiko, psycopg and psycopg-binary are normal packages in the folder `python/VERSION/Lib/site-packages` (Windows) or `python/VERSION/lib/pythonX.Y/site-packages` (Linux and macOS). The install guide has the steps to replace them.
-- libkeyutils and libcrypt are plain files in `psycopg_binary.libs/`. A build of the same library with the same file name can replace each one. `psycopg[c]` with the libpq of your system makes `psycopg_binary` unnecessary.
+- paramiko, psycopg and psycopg-binary are normal packages in the folder `python/VERSION/Lib/site-packages` (Windows) or `python/VERSION/lib/pythonX.Y/site-packages` (Linux and macOS). The install guide has the steps. The package that you install must be a build of the same library that is interface-compatible with the version shipped.
+- libkeyutils and libcrypt are plain files in `psycopg_binary.libs/`. A modified build of the same library that is interface-compatible with the version shipped can replace each one. The same file name is not enough: the build must be compatible. `psycopg[c]` with the libpq of your system makes `psycopg_binary` unnecessary.
 
-The source of the two Linux libraries is attached to each release of MAST that has a Linux installer, as these files:
+The source of the two Linux libraries (the version of libxcrypt, 4.5.2, is inferred, see above) is attached to each release of MAST that has a Linux installer, as these files:
 
 - `keyutils-1.5.8-3.el7.src.rpm` (sha256 `eff16e16f707fd28436afe4cf7b7c2e34b9f827e7f6beacf3c6eecbf74e9f850`)
 - `libxcrypt-4.5.2.tar.xz` (sha256 `71513a31c01a428bccd5367a32fd95f115d6dac50fb5b60c779d5c7942aec071`)
@@ -89,7 +117,11 @@ The source of paramiko and psycopg is in the links of the table above.
 
 ### Written offer
 
-For three years from the date of each release of MAST that carries an LGPL library, McIndi Solutions, LLC will give anyone who asks the complete source of that library, in the version that the release ships, for a charge no higher than the cost of the copy. Ask at: REPLACE-WITH-CONTACT.
+Two offers, one for each licence. Ask at: security@mcindi.com.
+
+LGPL-2.1 components (paramiko, libkeyutils, libcrypt): this is the written offer of LGPL-2.1 section 6c. For three years from the date of each release of MAST that carries one of them, McIndi Solutions, LLC will give anyone who asks, for a charge no higher than the cost of performing the distribution, the materials that section 6a of LGPL-2.1 names: "the complete corresponding machine-readable source code for the Library including whatever changes were used in the work" and, "if the work is an executable linked with the Library, with the complete machine-readable 'work that uses the Library', as object code and/or source code, so that the user can modify the Library and then relink to produce a modified executable containing the modified Library".
+
+LGPL-3.0 components (psycopg, psycopg-binary): For three years from the date of each release of MAST that carries one of them, McIndi Solutions, LLC will give anyone who asks, for a charge no higher than the cost of performing the distribution, the complete corresponding source of the component as that release of MAST ships it. This is a promise by McIndi, not an offer under a section of LGPL-3.0.
 
 ## Production on PostgreSQL
 

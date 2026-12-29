@@ -124,6 +124,29 @@ with `-R McIndi/mast3`.
 
 ## Replacing a library
 
+Parts of MAST are under the LGPL: paramiko (LGPL-2.1-or-later), psycopg and
+psycopg-binary (LGPL-3.0-only), and, in the Linux installers, libkeyutils
+(LGPL-2.0-or-later upstream, used by MAST under LGPL-2.1) and libcrypt
+(libxcrypt 4.5.2, the version is inferred; LGPL-2.1-or-later). You have
+these rights to them whatever licence you hold for MAST (the Business
+Source License of the `LICENSE` file, or a commercial licence). The
+`LICENSE` file of MAST covers MAST only. `licenses/LGPL-2.1.txt` is the
+text that ships for the libraries used under LGPL-2.1.
+
+* LGPL-2.1 section 6 (paramiko, libkeyutils, libcrypt) requires that the
+  terms "permit modification of the work for the customer's own use and
+  reverse engineering for debugging such modifications".
+* LGPL-3.0 section 4 (psycopg, psycopg-binary) requires terms that
+  "effectively do not restrict modification of the portions of the
+  Library contained in the Combined Work and reverse engineering for
+  debugging such modifications".
+* You may get the complete corresponding source of each library
+  (`THIRD_PARTY_NOTICES.md` has the links and the written offer).
+
+The LGPL gives you the rights in each library. McIndi gives you the right
+to reverse engineer MAST for that debugging, because the LGPL requires it,
+whatever MAST licence you hold.
+
 The installers keep psycopg, psycopg-binary and paramiko (the LGPL parts)
 as separate files that you can replace. `THIRD_PARTY_NOTICES.md` at the
 top of the installer lists them and the libraries that psycopg-binary
@@ -133,7 +156,8 @@ carries. Run pip with the Python of the installation (on Windows,
     :::bash
     ./mast-python -m pip install --force-reinstall --no-deps paramiko==VERSION
 
-* **psycopg or paramiko**: install the version that you want, as above.
+* **psycopg or paramiko**: install a build of the same library that is
+  interface-compatible with the version shipped, as above.
   On a computer with no internet access, download the wheel elsewhere
   (`pip download --no-deps`) and give the file to pip.
 * **psycopg-binary**: for production on PostgreSQL, use the libpq of your
@@ -147,9 +171,10 @@ carries. Run pip with the Python of the installation (on Windows,
         ./mast-python -m pip install "psycopg[c]==VERSION"
 
 * **A library inside psycopg-binary on Linux**: the libraries are plain
-  files in `psycopg_binary.libs` of the `site-packages` folder. A build
-  of the same library, with the same file name (the name has a hash in
-  it), can replace the file.
+  files in `psycopg_binary.libs` of the `site-packages` folder. A modified
+  build of the same library that is interface-compatible with the version
+  shipped can replace the file. The same file name is not enough: the
+  build must be compatible.
 
 A change like this is yours: MAST tests the versions of `uv.lock`.
 
