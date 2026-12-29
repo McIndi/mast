@@ -435,16 +435,10 @@ class TestMastSsh(WebCase):
                           "Welcome two\n\n")
         for prompt in ("syn-prompt-7", "Password:", "> "):
             self.assertNotIn(prompt, self.display)
-        # The log has the length of each prompt, and whether it is
-        # secret, not its text
+        # The log says that a prompt was found, not what it was
         found = [r.getMessage() for r in records
                  if "Found prompt" in r.getMessage()]
-        self.assertEqual(len(found), 2 if input_file else 1)
-        for line in found:
-            self.assertRegex(
-                line, r"^Found prompt of \d+ characters, secret: (True|False)$")
-        self.assertEqual(found[0], "Found prompt of 10 characters, "
-                                   "secret: True")
+        self.assertEqual(found, ["Found prompt"] * (2 if input_file else 1))
         logged = "\n".join(r.getMessage() for r in records)
         for part in ("syn-prompt-7", "Password:"):
             self.assertNotIn(part, logged)
