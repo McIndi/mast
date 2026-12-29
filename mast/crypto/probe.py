@@ -362,8 +362,12 @@ def probe_ciphers(host, port, version, timeout=10, server_name=None,
         left = list(SUITES_13) if version == _V.TLSv1_3 \
             else candidate_suites(version)
     except (ssl.SSLError, ValueError, LookupError) as exc:
-        return _suites_of((), (), 0, 0, "cannot make the list of suites: "
-                          + _error(exc), "unknown")
+        # Our own setup: the suite that the version offer agreed is still
+        # accepted, and nothing else is known
+        return _suites_of([known] if known else [], (), 0, 0,
+                          "cannot make the list of suites: " + _error(exc),
+                          "partial" if known else "unknown",
+                          tried=1 if known else 0)
     total = len(left)
     if version == _V.TLSv1_3 and not _can_choose_suites():
         return _suites_of([known] if known else [],
@@ -468,8 +472,20 @@ def probe_port(host, port, timeout=10, server_name=None, address=None,
              "openssl": ssl.OPENSSL_VERSION}
     end = None if not deadline else time.monotonic() + deadline
     silent = False
+    context = _context()
+    # Right before the first handshake starts, after the context is made
+    if end is not None and time.monotonic() >= end:
+        found["error"] = DEADLINE_NOTE.format(deadline)
+        for offer, _, _ in OFFERS:
+            found["offers"][offer] = None
+            found["notes"][offer] = found["error"]
+        if ciphers:
+            for offer, version in CIPHER_VERSIONS:
+                found["ciphers"][offer] = _version_ciphers(
+                    version, None, None, found["error"], None)
+        return found
     try:
-        first = _handshake(_context(), host, port, timeout, name, address)
+        first = _handshake(context, host, port, timeout, name, address)
     except ssl.SSLError as exc:
         # TLS, but not what a default client offers (TLS 1.0 only, for
         # example): the offers say more. An end of the stream or a close
@@ -522,16 +538,20 @@ def probe_port(host, port, timeout=10, server_name=None, address=None,
             kinds[offer] = kind
             found["notes"][offer] = "refused ({}): {}".format(
                 kind, _error(exc)) if kind else _error(exc)
+    if silent and not any(v is True for v in found["offers"].values()):
+        # The first handshake ended with no alert, and no offer was
+        # accepted: a reset or a close of an offer is not shown to be a
+        # refusal by a server that speaks TLS. The offer is unknown (None,
+        # not False), so it is neither refused nor accepted anywhere
+        for offer in kinds:
+            if kinds[offer] in ("reset", "close"):
+                kinds[offer] = None
+                found["offers"][offer] = None
+                found["notes"][offer] = (
+                    "unknown: the first handshake and this one ended with "
+                    "no alert, so nothing shows that the server speaks TLS "
+                    "({})".format(found["notes"][offer]))
     if ciphers:
-        if silent and not any(v is True for v in found["offers"].values()):
-            # The first handshake ended with no alert, and no offer was
-            # accepted: a reset or a close of a version is not shown to
-            # be a refusal by a server that speaks TLS
-            for offer in kinds:
-                if kinds[offer] in ("reset", "close"):
-                    kinds[offer] = None
-                    found["notes"][offer] += (
-                        " (the first handshake closed with no alert too)")
         for offer, version in CIPHER_VERSIONS:
             found["ciphers"][offer] = _version_ciphers(
                 version, found["offers"].get(offer), kinds.get(offer),

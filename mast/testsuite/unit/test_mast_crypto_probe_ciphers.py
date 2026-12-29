@@ -485,8 +485,16 @@ class TestSyntheticHandshakes(unittest.TestCase):
                 self.assertEqual(item["tried"], 0)
                 self.assertEqual(len(item["unknown"]), item["candidates"])
             self.assertIn("no alert", found["notes"]["TLSv1.2"])
-            # The offers themselves are as before
-            self.assertIs(found["offers"]["TLSv1.2"], False)
+            # The offers are unknown, not refused, with or without the
+            # sweep: nothing shows that the server speaks TLS
+            for offer in ("TLSv1.0", "TLSv1.2", "TLSv1.3"):
+                self.assertIsNone(found["offers"][offer], offer)
+                self.assertTrue(found["notes"][offer].startswith("unknown:"))
+            with mock.patch.object(probe, "_handshake", side_effect=failure):
+                plain = probe.probe_port("h", 1)
+            self.assertIsNone(plain["offers"]["TLSv1.2"])
+            self.assertFalse([k for k, v in plain["offers"].items()
+                              if v is False])
 
     def test_a_silent_first_handshake_with_an_accepted_offer(self):
         # A server that closes the default hello but accepts TLS 1.2
@@ -505,6 +513,42 @@ class TestSyntheticHandshakes(unittest.TestCase):
             found = probe.probe_port("h", 1, ciphers=True)
         self.assertEqual(found["ciphers"]["TLSv1.0"]["status"],
                          "refused (connection closed)")
+        # Here the offer is refused, as agreed: one offer was accepted
+        self.assertIs(found["offers"]["TLSv1.0"], False)
+
+    def test_a_failed_list_of_candidates_keeps_the_known_suite(self):
+        with mock.patch.object(probe, "candidate_suites",
+                               side_effect=ssl.SSLError("no list")), \
+                mock.patch.object(probe, "_handshake",
+                                  side_effect=AssertionError("none")):
+            found = probe.probe_ciphers("h", 1, V.TLSv1_2,
+                                        known=ECDSA_12[0])
+            nothing = probe.probe_ciphers("h", 1, V.TLSv1_2)
+        self.assertEqual((found["status"], found["accepted"],
+                          found["complete"]),
+                         ("partial", [ECDSA_12[0]], False))
+        self.assertIn("cannot make the list", found["note"])
+        self.assertEqual((nothing["status"], nothing["accepted"]),
+                         ("unknown", []))
+
+    def test_the_first_handshake_does_not_start_after_the_deadline(self):
+        # The deadline passes while the first context is made
+        import time
+        real_context = probe._context
+
+        def slow_context(version=None, groups=None):
+            time.sleep(0.3)
+            return real_context(version, groups)
+        with mock.patch.object(probe, "_context", slow_context), \
+                mock.patch.object(probe, "_handshake",
+                                  side_effect=AssertionError("none")):
+            found = probe.probe_port("h", 1, ciphers=True, deadline=0.1)
+        self.assertFalse(found["ok"])
+        self.assertIn("no new handshake started", found["error"])
+        self.assertEqual({v for v in found["offers"].values()}, {None})
+        for version, item in found["ciphers"].items():
+            self.assertEqual((item["status"], item["tried"]),
+                             ("unknown", 0), version)
 
     def test_no_handshake_starts_after_the_deadline(self):
         # The deadline passes while the context is made, after the old
@@ -811,8 +855,9 @@ class TestCBOM(SqliteCase):
         registry.add("port1", "endpoint", "127.0.0.1",
                      attributes={"port": self.server.port})
 
-    def document(self, ciphers):
-        """The CBOM after a probe with the synthetic result `ciphers`."""
+    def document(self, ciphers, offers=None):
+        """The CBOM after a probe with the synthetic result `ciphers`
+        (and `offers`, if given)."""
         from sqlalchemy import select
         from mast.crypto.models import CryptoSnapshot
         from mast.jobs import db
@@ -822,6 +867,8 @@ class TestCBOM(SqliteCase):
                 CryptoSnapshot.id.desc())).first()
         result = probe.probe_port("127.0.0.1", self.server.port, timeout=5)
         result["ciphers"] = ciphers
+        if offers is not None:
+            result["offers"] = offers
         target = registry.get("port1")
         probe.save(target.id, snapshot.id, "127.0.0.1", self.server.port,
                    result, datetime.now(timezone.utc) + timedelta(hours=1))
@@ -933,6 +980,16 @@ class TestCBOM(SqliteCase):
         self.assertFalse([p for p in component["properties"]
                           if p["name"].startswith("mast:ciphers")])
 
+    def test_an_unknown_offer_is_not_a_refusal_in_the_cbom(self):
+        # Offers: TLS 1.0 unknown (None), TLS 1.1 refused (False)
+        document, _ = self.document({}, offers={
+            "TLSv1.0": None, "TLSv1.1": False, "TLSv1.2": True})
+        properties = {p["name"]: p["value"]
+                      for p in self.protocol(document)["properties"]}
+        self.assertEqual(properties["mast:refuses"], "TLSv1.1")
+        self.assertEqual(properties["mast:accepts"], "TLSv1.2")
+        self.assertNotIn("TLSv1.0", properties["mast:refuses"])
+
     def test_an_old_result_without_status_is_not_refused(self):
         self.assertEqual(export.cipher_status(
             {"accepted": [], "unknown": [], "complete": True}), "complete")
@@ -971,6 +1028,16 @@ class TestStatusEndToEnd(SqliteCase):
             answer = page.probes().get_json()
         # A port that no offer reached keeps what could not be tried
         self.assertEqual(answer["results"][0]["ciphers"], saved)
+        # An unknown offer stays unknown (null), not false
+        item["result"]["offers"] = {"TLSv1.0": None}
+        with mock.patch("mast.crypto.probe.latest_results",
+                        return_value=[item]), \
+                mock.patch.object(page, "_names", return_value={}), \
+                mock.patch.object(page, "_schedules", return_value=[]), \
+                mock.patch.object(page, "_may", return_value=False), \
+                flask.Flask("t").test_request_context():
+            answer = page.probes().get_json()
+        self.assertEqual(answer["results"][0]["offers"], {"TLSv1.0": None})
 
     def test_the_javascript_shows_a_row_that_was_not_reached(self):
         text = open(os.path.join(os.path.dirname(probe.__file__), "static",
